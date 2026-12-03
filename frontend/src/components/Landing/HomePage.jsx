@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUp,
@@ -23,8 +23,11 @@ import {
 } from 'lucide-react';
 import { UserAvatar } from '../Common/UserAvatar';
 import { AuthWireframeBackdrop } from '../Auth/AuthWireframeBackdrop';
-import { ContactInquiryModal } from './ContactInquiryModal';
 import './HomePage.css';
+
+const ContactInquiryModal = lazy(() =>
+  import('./ContactInquiryModal').then((m) => ({ default: m.ContactInquiryModal }))
+);
 
 const CORE_LEGAL_CORPUS = [
   'Luật An ninh mạng 2018',
@@ -765,13 +768,17 @@ export function HomePage({
         </button>
       </div>
 
-      <ContactInquiryModal
-        isOpen={showContactModal}
-        onClose={() => setShowContactModal(false)}
-        apiBaseUrl={apiBaseUrl}
-        apiHeaders={apiHeaders}
-        currentUser={currentUser}
-      />
+      {showContactModal && (
+        <Suspense fallback={null}>
+          <ContactInquiryModal
+            isOpen={showContactModal}
+            onClose={() => setShowContactModal(false)}
+            apiBaseUrl={apiBaseUrl}
+            apiHeaders={apiHeaders}
+            currentUser={currentUser}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

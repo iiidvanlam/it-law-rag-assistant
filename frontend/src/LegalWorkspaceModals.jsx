@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import ReactMarkdown from 'react-markdown';
+import { MarkdownContent } from './components/Common/MarkdownContent';
 import {
   AlertTriangle,
   BookOpen,
@@ -55,6 +55,15 @@ function useModalFocusManagement(isOpen, focusTargetRef) {
     }
     return undefined;
   }, [isOpen, focusTargetRef]);
+
+  useEffect(
+    () => () => {
+      if (wasOpenRef.current) {
+        previousFocusRef.current?.focus?.();
+      }
+    },
+    []
+  );
 }
 
 function getAuthHeaders(apiHeaders, userToken) {
@@ -674,7 +683,7 @@ export function LegalDraftingModal({
                 onChange={(e) => setEditableMarkdown(e.target.value)}
               />
               <div className="draft-rendered-preview">
-                <ReactMarkdown>{editableMarkdown}</ReactMarkdown>
+                <MarkdownContent>{editableMarkdown}</MarkdownContent>
               </div>
             </div>
             <div className="workspace-modal-actions between">

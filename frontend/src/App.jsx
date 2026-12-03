@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import axios from 'axios';
 import { App as CapacitorApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
@@ -6,34 +6,21 @@ import {
   Send, Loader2, Scale, ToggleLeft, ToggleRight,
   ShieldCheck, Cpu, GitBranch, CheckCircle2,
   ChevronLeft, ChevronRight, Info,
-  BookOpen, RefreshCw, X,
+  BookOpen, X,
   PanelLeftOpen, Maximize2, Minimize2,
   Copy, Check,
   Layers, Paperclip, FileText,
   BarChart3, Sliders, Mic, MicOff, Volume2, VolumeX, Eye,
 } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
 import './App.css';
 import './components/Workspace/WorkspaceShell.css';
-import {
-  ArticleDetailDrawer,
-  ComplianceReviewModal,
-  LegalDraftingModal,
-} from './LegalWorkspaceModals';
-import { AuthPage } from './components/Auth/AuthPage';
+import { MarkdownContent } from './components/Common/MarkdownContent';
 import { AuthWireframeBackdrop } from './components/Auth/AuthWireframeBackdrop';
 import {
   readStoredAuth,
   persistStoredAuth,
   clearStoredAuth,
 } from './components/Auth/authHelpers';
-import { HomePage } from './components/Landing/HomePage';
-import { WorkspaceSidebar } from './components/Workspace/WorkspaceSidebar';
-import { LegalDocumentSearchPage } from './components/Workspace/LegalDocumentSearchPage';
-import { PrecedentSearchPage } from './components/Workspace/PrecedentSearchPage';
-import { LegalUpdatePage } from './components/Workspace/LegalUpdatePage';
-import { ProfileLayout } from './components/Profile/ProfileLayout';
-import { ServerConfigModal } from './components/Mobile/ServerConfigModal';
 import {
   parseAppRoute,
   isProtectedShell,
@@ -58,10 +45,73 @@ import {
   resolveArticleDrawerAsOf,
   canSubmitMessage,
   buildChatSubmissionPayload,
-  getBenchmarkBannerInfo,
   extractBase64FromDataUrl,
   formatApiErrorMessage,
 } from './utils/legalHelpers';
+
+const HomePage = lazy(() =>
+  import('./components/Landing/HomePage').then((m) => ({ default: m.HomePage }))
+);
+const AuthPage = lazy(() =>
+  import('./components/Auth/AuthPage').then((m) => ({ default: m.AuthPage }))
+);
+const ProfileLayout = lazy(() =>
+  import('./components/Profile/ProfileLayout').then((m) => ({ default: m.ProfileLayout }))
+);
+const WorkspaceSidebar = lazy(() =>
+  import('./components/Workspace/WorkspaceSidebar').then((m) => ({ default: m.WorkspaceSidebar }))
+);
+const LegalDocumentSearchPage = lazy(() =>
+  import('./components/Workspace/LegalDocumentSearchPage').then((m) => ({
+    default: m.LegalDocumentSearchPage,
+  }))
+);
+const PrecedentSearchPage = lazy(() =>
+  import('./components/Workspace/PrecedentSearchPage').then((m) => ({
+    default: m.PrecedentSearchPage,
+  }))
+);
+const LegalUpdatePage = lazy(() =>
+  import('./components/Workspace/LegalUpdatePage').then((m) => ({ default: m.LegalUpdatePage }))
+);
+const BenchmarkModal = lazy(() =>
+  import('./components/Workspace/BenchmarkModal').then((m) => ({ default: m.BenchmarkModal }))
+);
+const ComplianceReviewModal = lazy(() =>
+  import('./LegalWorkspaceModals').then((m) => ({ default: m.ComplianceReviewModal }))
+);
+const LegalDraftingModal = lazy(() =>
+  import('./LegalWorkspaceModals').then((m) => ({ default: m.LegalDraftingModal }))
+);
+const ArticleDetailDrawer = lazy(() =>
+  import('./LegalWorkspaceModals').then((m) => ({ default: m.ArticleDetailDrawer }))
+);
+const ServerConfigModal = lazy(() =>
+  import('./components/Mobile/ServerConfigModal').then((m) => ({ default: m.ServerConfigModal }))
+);
+
+function ShellSuspenseFallback({ light = false }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        minHeight: '100dvh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '0.625rem',
+        background: light ? '#f8fafc' : '#030a18',
+        color: light ? '#334155' : '#cbd5e1',
+        fontSize: '0.9rem',
+        fontWeight: 600,
+      }}
+    >
+      <Loader2 size={18} className="spin-icon" aria-hidden="true" />
+      <span>Đang tải giao diện...</span>
+    </div>
+  );
+}
 
 const ENV_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const MOBILE_ENV_API_BASE_URL = import.meta.env.VITE_MOBILE_API_BASE_URL || '';
@@ -359,214 +409,6 @@ function exportLegalAdvisoryReport(questionText, botMsg) {
   } else {
     downloadHtmlFallback('Phieu_Tu_Van_Phap_Ly_LexIT.html', html);
   }
-}
-
-// ============================================================================
-// VŨ KHÍ 5: MODAL BẢNG THỰC NGHIỆM ĐỊNH LƯỢNG TRỰC TIẾP (LIVE BENCHMARK MODAL)
-// ============================================================================
-function BenchmarkModal({ isOpen, onClose, data, isLoading, error, onRunBenchmark }) {
-  const closeBtnRef = useRef(null);
-  const previousFocusRef = useRef(null);
-  const wasOpenRef = useRef(false);
-
-  useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
-      wasOpenRef.current = true;
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const timer = window.setTimeout(() => closeBtnRef.current?.focus(), 0);
-      return () => window.clearTimeout(timer);
-    }
-    if (!isOpen && wasOpenRef.current) {
-      wasOpenRef.current = false;
-      previousFocusRef.current?.focus?.();
-      previousFocusRef.current = null;
-    }
-    return undefined;
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
-  const bannerInfo = getBenchmarkBannerInfo(data);
-  const hasAnswerDetails = (data?.cases || []).some(
-    (c) => Boolean(c.hybrid_answer || c.naive_answer)
-  );
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-card benchmark-modal-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="benchmark-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div className="modal-header-left">
-            <div className="modal-icon" aria-hidden="true">
-              <BarChart3 size={18} />
-            </div>
-            <div>
-              <h3 id="benchmark-modal-title">
-                Thực nghiệm Định lượng: Naive RAG vs. Neuro-Symbolic Hybrid RAG
-              </h3>
-              <p>
-                Đánh giá khoa học trên <b>{data?.total_cases || 40} ca chuẩn vàng do chuyên gia gán nhãn</b> (5 thước đo độc lập)
-              </p>
-            </div>
-          </div>
-          <button
-            ref={closeBtnRef}
-            type="button"
-            onClick={onClose}
-            className="modal-close-btn"
-            aria-label="Đóng bảng thực nghiệm định lượng"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="modal-body">
-          {!isLoading && error && (
-            <div className="benchmark-error-box" role="alert">
-              <p>{error}</p>
-              <button
-                type="button"
-                className="workspace-btn secondary"
-                onClick={() => onRunBenchmark(false)}
-              >
-                <RefreshCw size={14} aria-hidden="true" />
-                <span>Thử lại</span>
-              </button>
-            </div>
-          )}
-
-          {isLoading ? (
-            <div className="benchmark-loading" role="status" aria-busy="true">
-              <Loader2 size={24} className="spin-icon" aria-hidden="true" />
-              <span>Đang chạy thực nghiệm định lượng trên bộ kịch bản chuẩn vàng...</span>
-              <div className="skeleton-lines" style={{ width: '100%', maxWidth: '520px' }}>
-                <div className="skeleton-bar w-90" />
-                <div className="skeleton-bar w-75" />
-                <div className="skeleton-bar w-55" />
-              </div>
-            </div>
-          ) : data ? (
-            <>
-              {bannerInfo && (
-                <div className={`benchmark-note ${bannerInfo.variant}`}>
-                  {bannerInfo.text}
-                </div>
-              )}
-              {data.evaluation_note && (
-                <div className="benchmark-note">{data.evaluation_note}</div>
-              )}
-              <div className="benchmark-metrics-grid">
-                {(data.metrics || []).map((m, idx) => (
-                  <div key={idx} className="bench-metric-card">
-                    <div className="bench-metric-title">{m.name}</div>
-                    <div className="bench-bars">
-                      <div className="bench-bar-row">
-                        <span className="bench-bar-label">Naive RAG:</span>
-                        <div className="bench-bar-track">
-                          <div className="bench-bar-fill naive" style={{ width: `${m.naive}%` }} />
-                        </div>
-                        <span className="bench-bar-val">{m.naive}%</span>
-                      </div>
-                      <div className="bench-bar-row">
-                        <span className="bench-bar-label">Neuro-Symbolic:</span>
-                        <div className="bench-bar-track">
-                          <div className="bench-bar-fill hybrid" style={{ width: `${m.hybrid}%` }} />
-                        </div>
-                        <span className="bench-bar-val highlight">{m.hybrid}%</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="bench-table-wrap">
-                <table className="bench-table">
-                  <thead>
-                    <tr>
-                      <th>Mã Ca</th>
-                      <th>Kịch bản Kiểm thử Pháp lý</th>
-                      <th>Căn cứ Luật (N / H)</th>
-                      <th>Mức phạt (N / H)</th>
-                      <th>Guardrail (N / H)</th>
-                      <th>Hiệu lực Ngày (N / H)</th>
-                      <th>Bằng chứng (N / H)</th>
-                      <th>Tốc độ</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(data.cases || []).map((c) => (
-                      <tr key={c.id}>
-                        <td><b>{c.id}</b></td>
-                        <td>{c.category}</td>
-                        <td className="center-cell">
-                          {c.n_citation ? '✅' : '❌'} / <b>{c.h_citation ? '✅' : '❌'}</b>
-                        </td>
-                        <td className="center-cell">
-                          {c.n_fine_age ? '✅' : '❌'} / <b>{c.h_fine_age ? '✅' : '❌'}</b>
-                        </td>
-                        <td className="center-cell">
-                          {c.n_subject_guardrail ? '✅' : '❌'} / <b>{c.h_subject_guardrail ? '✅' : '❌'}</b>
-                        </td>
-                        <td className="center-cell">
-                          {c.n_temporal ? '✅' : '❌'} / <b>{c.h_temporal ? '✅' : '❌'}</b>
-                        </td>
-                        <td className="center-cell">
-                          {c.n_grounded ? '✅' : '❌'} / <b>{c.h_grounded ? '✅' : '❌'}</b>
-                        </td>
-                        <td className="center-cell">{c.elapsed_seconds}s</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {hasAnswerDetails && (
-                <details className="benchmark-answers">
-                  <summary>Xem câu trả lời gốc để rà soát từng ca</summary>
-                  {data.cases.map((c) => (
-                    <section key={`${c.id}-answers`}>
-                      <b>{c.id}: {c.category}</b>
-                      <p><b>Naive RAG</b><br />{c.naive_answer}</p>
-                      <p><b>Hybrid RAG</b><br />{c.hybrid_answer}</p>
-                    </section>
-                  ))}
-                </details>
-              )}
-            </>
-          ) : null}
-
-          <div className="modal-actions space-between">
-            <button
-              type="button"
-              className="open-neo4j-web-btn"
-              onClick={() => onRunBenchmark(true)}
-              disabled={isLoading}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              <span>Chạy kiểm thử LLM thực tế (có thể tính phí)</span>
-            </button>
-            <button type="button" onClick={onClose} className="close-modal-secondary">
-              Đóng bảng
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 // ============================================================================
@@ -1586,18 +1428,20 @@ function App() {
     };
   }, [nativeMobile]);
 
-  const serverConfigModalNode = (
-    <ServerConfigModal
-      key={`${apiBaseUrl}-${showServerModal ? 'open' : 'closed'}`}
-      isOpen={showServerModal}
-      onClose={() => setShowServerModal(false)}
-      currentApiUrl={apiBaseUrl}
-      apiHeaders={API_HEADERS}
-      isNative={nativeMobile}
-      onSaveApiUrl={handleSaveApiUrl}
-      onResetDefault={handleResetApiUrl}
-    />
-  );
+  const serverConfigModalNode = showServerModal ? (
+    <Suspense fallback={null}>
+      <ServerConfigModal
+        key={`${apiBaseUrl}-open`}
+        isOpen={showServerModal}
+        onClose={() => setShowServerModal(false)}
+        currentApiUrl={apiBaseUrl}
+        apiHeaders={API_HEADERS}
+        isNative={nativeMobile}
+        onSaveApiUrl={handleSaveApiUrl}
+        onResetDefault={handleResetApiUrl}
+      />
+    </Suspense>
+  ) : null;
 
   // ====================================================================
   // SHELL 1: PUBLIC DARK MARKETING LANDING (/home)
@@ -1605,17 +1449,19 @@ function App() {
   if (appRoute.shell === 'home') {
     return (
       <div className="lx-home-shell-wrap dark-theme">
-        <HomePage
-          apiBaseUrl={apiBaseUrl}
-          apiHeaders={API_HEADERS}
-          currentUser={currentUser}
-          onNavigate={navigateTo}
-          onOpenServerConfig={() => setShowServerModal(true)}
-          onLogout={() => {
-            handleLogout();
-            navigateTo('/home');
-          }}
-        />
+        <Suspense fallback={<ShellSuspenseFallback />}>
+          <HomePage
+            apiBaseUrl={apiBaseUrl}
+            apiHeaders={API_HEADERS}
+            currentUser={currentUser}
+            onNavigate={navigateTo}
+            onOpenServerConfig={() => setShowServerModal(true)}
+            onLogout={() => {
+              handleLogout();
+              navigateTo('/home');
+            }}
+          />
+        </Suspense>
         {serverConfigModalNode}
       </div>
     );
@@ -1633,27 +1479,29 @@ function App() {
 
     return (
       <>
-        <AuthPage
-          mode={authMode}
-          onChangeMode={(nextMode) => {
-            const targetAuthPath =
-              nextMode === 'register'
-                ? `/auth/register?next=${encodeURIComponent(redirectDestination)}`
-                : buildLoginRedirectPath(redirectDestination);
-            navigateTo(targetAuthPath);
-          }}
-          onClose={() => navigateTo('/home')}
-          onAuthComplete={() => navigateTo(redirectDestination, { replace: true })}
-          onOpenServerConfig={() => setShowServerModal(true)}
-          apiBaseUrl={apiBaseUrl}
-          apiHeaders={API_HEADERS}
-          currentUser={currentUser}
-          onAuthSuccess={handleAuthSuccess}
-          onLogout={() => {
-            handleLogout();
-            navigateTo('/home');
-          }}
-        />
+        <Suspense fallback={<ShellSuspenseFallback />}>
+          <AuthPage
+            mode={authMode}
+            onChangeMode={(nextMode) => {
+              const targetAuthPath =
+                nextMode === 'register'
+                  ? `/auth/register?next=${encodeURIComponent(redirectDestination)}`
+                  : buildLoginRedirectPath(redirectDestination);
+              navigateTo(targetAuthPath);
+            }}
+            onClose={() => navigateTo('/home')}
+            onAuthComplete={() => navigateTo(redirectDestination, { replace: true })}
+            onOpenServerConfig={() => setShowServerModal(true)}
+            apiBaseUrl={apiBaseUrl}
+            apiHeaders={API_HEADERS}
+            currentUser={currentUser}
+            onAuthSuccess={handleAuthSuccess}
+            onLogout={() => {
+              handleLogout();
+              navigateTo('/home');
+            }}
+          />
+        </Suspense>
         {serverConfigModalNode}
       </>
     );
@@ -1665,24 +1513,26 @@ function App() {
   if (appRoute.shell === 'profile') {
     return (
       <>
-        <ProfileLayout
-          key={`${appRoute.page}-${currentUser?.id || 'user'}`}
-          activeTab={appRoute.page}
-          currentUser={currentUser}
-          userToken={userToken}
-          apiBaseUrl={apiBaseUrl}
-          apiHeaders={API_HEADERS}
-          conversations={conversations}
-          onNavigate={navigateTo}
-          onAuthSuccess={handleAuthSuccess}
-          onLogout={() => {
-            handleLogout();
-            navigateTo('/home');
-          }}
-          onSelectConversation={selectConversationById}
-          onDeleteConversation={deleteConversation}
-          onNewChat={createNewChat}
-        />
+        <Suspense fallback={<ShellSuspenseFallback light />}>
+          <ProfileLayout
+            key={`${appRoute.page}-${currentUser?.id || 'user'}`}
+            activeTab={appRoute.page}
+            currentUser={currentUser}
+            userToken={userToken}
+            apiBaseUrl={apiBaseUrl}
+            apiHeaders={API_HEADERS}
+            conversations={conversations}
+            onNavigate={navigateTo}
+            onAuthSuccess={handleAuthSuccess}
+            onLogout={() => {
+              handleLogout();
+              navigateTo('/home');
+            }}
+            onSelectConversation={selectConversationById}
+            onDeleteConversation={deleteConversation}
+            onNewChat={createNewChat}
+          />
+        </Suspense>
         {serverConfigModalNode}
       </>
     );
@@ -1705,39 +1555,41 @@ function App() {
       )}
 
       {/* 1. LEFT DARK WORKSPACE SIDEBAR */}
-      <WorkspaceSidebar
-        sidebarOpen={sidebarOpen}
-        onCloseSidebar={() => setSidebarOpen(false)}
-        activePage={appRoute.page}
-        currentUser={currentUser}
-        backendStatus={backendStatus}
-        conversations={conversations}
-        activeConvId={activeConvId}
-        historySearch={historySearch}
-        onHistorySearchChange={setHistorySearch}
-        renamingConvId={renamingConvId}
-        renameDraft={renameDraft}
-        onRenameDraftChange={setRenameDraft}
-        onStartRename={startRenameConversation}
-        onCommitRename={commitRenameConversation}
-        onCancelRename={() => {
-          setRenamingConvId(null);
-          setRenameDraft('');
-        }}
-        onSelectConversation={selectConversationById}
-        onTogglePin={togglePinConversation}
-        onDeleteConversation={deleteConversation}
-        onNewChat={createNewChat}
-        onNavigate={navigateTo}
-        onOpenDrafting={() => setShowDraftingModal(true)}
-        onOpenCompliance={() => setShowComplianceModal(true)}
-        onOpenBenchmark={() => handleRunBenchmark(false)}
-        onOpenServerConfig={() => setShowServerModal(true)}
-        onLogout={() => {
-          handleLogout();
-          navigateTo('/home');
-        }}
-      />
+      <Suspense fallback={null}>
+        <WorkspaceSidebar
+          sidebarOpen={sidebarOpen}
+          onCloseSidebar={() => setSidebarOpen(false)}
+          activePage={appRoute.page}
+          currentUser={currentUser}
+          backendStatus={backendStatus}
+          conversations={conversations}
+          activeConvId={activeConvId}
+          historySearch={historySearch}
+          onHistorySearchChange={setHistorySearch}
+          renamingConvId={renamingConvId}
+          renameDraft={renameDraft}
+          onRenameDraftChange={setRenameDraft}
+          onStartRename={startRenameConversation}
+          onCommitRename={commitRenameConversation}
+          onCancelRename={() => {
+            setRenamingConvId(null);
+            setRenameDraft('');
+          }}
+          onSelectConversation={selectConversationById}
+          onTogglePin={togglePinConversation}
+          onDeleteConversation={deleteConversation}
+          onNewChat={createNewChat}
+          onNavigate={navigateTo}
+          onOpenDrafting={() => setShowDraftingModal(true)}
+          onOpenCompliance={() => setShowComplianceModal(true)}
+          onOpenBenchmark={() => handleRunBenchmark(false)}
+          onOpenServerConfig={() => setShowServerModal(true)}
+          onLogout={() => {
+            handleLogout();
+            navigateTo('/home');
+          }}
+        />
+      </Suspense>
 
       {/* 2. MAIN WORKSPACE STAGE */}
       <div className="lx-ws-stage">
@@ -1754,30 +1606,36 @@ function App() {
         )}
 
         {appRoute.page === 'legal-document' ? (
-          <LegalDocumentSearchPage
-            apiBaseUrl={apiBaseUrl}
-            apiHeaders={API_HEADERS}
-            defaultAsOfDate={asOfDate || '2026-11-19'}
-            onOpenArticleDetail={openArticleDetail}
-            onAskAboutDocument={askInWorkspaceChat}
-          />
+          <Suspense fallback={<ShellSuspenseFallback />}>
+            <LegalDocumentSearchPage
+              apiBaseUrl={apiBaseUrl}
+              apiHeaders={API_HEADERS}
+              defaultAsOfDate={asOfDate || '2026-11-19'}
+              onOpenArticleDetail={openArticleDetail}
+              onAskAboutDocument={askInWorkspaceChat}
+            />
+          </Suspense>
         ) : appRoute.page === 'judgement' ? (
-          <PrecedentSearchPage
-            apiBaseUrl={apiBaseUrl}
-            apiHeaders={API_HEADERS}
-            defaultAsOfDate={asOfDate || '2026-11-19'}
-            onOpenArticleDetail={openArticleDetail}
-            onAskAboutPrecedent={askInWorkspaceChat}
-          />
+          <Suspense fallback={<ShellSuspenseFallback />}>
+            <PrecedentSearchPage
+              apiBaseUrl={apiBaseUrl}
+              apiHeaders={API_HEADERS}
+              defaultAsOfDate={asOfDate || '2026-11-19'}
+              onOpenArticleDetail={openArticleDetail}
+              onAskAboutPrecedent={askInWorkspaceChat}
+            />
+          </Suspense>
         ) : appRoute.page === 'legal-update' ? (
-          <LegalUpdatePage
-            apiBaseUrl={apiBaseUrl}
-            apiHeaders={API_HEADERS}
-            defaultAsOfDate={asOfDate || '2026-11-19'}
-            onNavigate={navigateTo}
-            onOpenArticleDetail={openArticleDetail}
-            onAskAboutDocument={askInWorkspaceChat}
-          />
+          <Suspense fallback={<ShellSuspenseFallback />}>
+            <LegalUpdatePage
+              apiBaseUrl={apiBaseUrl}
+              apiHeaders={API_HEADERS}
+              defaultAsOfDate={asOfDate || '2026-11-19'}
+              onNavigate={navigateTo}
+              onOpenArticleDetail={openArticleDetail}
+              onAskAboutDocument={askInWorkspaceChat}
+            />
+          </Suspense>
         ) : (
           <div className="lx-ws-chat-wrap">
             {/* KHU VỰC HỎI ĐÁP AI TRUNG TÂM */}
@@ -1920,7 +1778,7 @@ function App() {
                                     <span className="warning-chip">Dễ nhầm chủ thể/mức phạt</span>
                                   </div>
                                   <div className="card-body markdown-prose">
-                                    <ReactMarkdown>{cleanLegalMarkdown(msg.naiveText)}</ReactMarkdown>
+                                    <MarkdownContent>{cleanLegalMarkdown(msg.naiveText)}</MarkdownContent>
                                   </div>
                                 </div>
 
@@ -1930,13 +1788,13 @@ function App() {
                                     <span className="success-chip">Chính xác theo Rule Engine</span>
                                   </div>
                                   <div className="card-body markdown-prose">
-                                    <ReactMarkdown>{cleanLegalMarkdown(msg.text)}</ReactMarkdown>
+                                    <MarkdownContent>{cleanLegalMarkdown(msg.text)}</MarkdownContent>
                                   </div>
                                 </div>
                               </div>
                             ) : (
                               <div className="markdown-prose">
-                                <ReactMarkdown>{cleanLegalMarkdown(msg.text)}</ReactMarkdown>
+                                <MarkdownContent>{cleanLegalMarkdown(msg.text)}</MarkdownContent>
                               </div>
                             )}
 
@@ -2550,49 +2408,65 @@ function App() {
       </div>
 
       {/* Modals & Drawers dùng chung trong không gian làm việc */}
-      <BenchmarkModal
-        isOpen={showBenchmarkModal}
-        onClose={() => setShowBenchmarkModal(false)}
-        data={benchmarkData}
-        isLoading={isLoadingBenchmark}
-        error={benchmarkError}
-        onRunBenchmark={handleRunBenchmark}
-      />
+      {showBenchmarkModal && (
+        <Suspense fallback={null}>
+          <BenchmarkModal
+            isOpen={showBenchmarkModal}
+            onClose={() => setShowBenchmarkModal(false)}
+            data={benchmarkData}
+            isLoading={isLoadingBenchmark}
+            error={benchmarkError}
+            onRunBenchmark={handleRunBenchmark}
+          />
+        </Suspense>
+      )}
 
-      <ComplianceReviewModal
-        isOpen={showComplianceModal}
-        onClose={() => setShowComplianceModal(false)}
-        apiBaseUrl={apiBaseUrl}
-        apiHeaders={API_HEADERS}
-        userToken={userToken}
-        defaultAsOfDate={asOfDate}
-        onSendResultToChat={askInWorkspaceChat}
-      />
+      {showComplianceModal && (
+        <Suspense fallback={null}>
+          <ComplianceReviewModal
+            isOpen={showComplianceModal}
+            onClose={() => setShowComplianceModal(false)}
+            apiBaseUrl={apiBaseUrl}
+            apiHeaders={API_HEADERS}
+            userToken={userToken}
+            defaultAsOfDate={asOfDate}
+            onSendResultToChat={askInWorkspaceChat}
+          />
+        </Suspense>
+      )}
 
-      <LegalDraftingModal
-        isOpen={showDraftingModal}
-        onClose={() => setShowDraftingModal(false)}
-        apiBaseUrl={apiBaseUrl}
-        apiHeaders={API_HEADERS}
-        userToken={userToken}
-        defaultAsOfDate={asOfDate}
-        onSendDraftToChat={askInWorkspaceChat}
-      />
+      {showDraftingModal && (
+        <Suspense fallback={null}>
+          <LegalDraftingModal
+            isOpen={showDraftingModal}
+            onClose={() => setShowDraftingModal(false)}
+            apiBaseUrl={apiBaseUrl}
+            apiHeaders={API_HEADERS}
+            userToken={userToken}
+            defaultAsOfDate={asOfDate}
+            onSendDraftToChat={askInWorkspaceChat}
+          />
+        </Suspense>
+      )}
 
-      <ArticleDetailDrawer
-        target={articleDetailTarget}
-        onClose={() => setArticleDetailTarget(null)}
-        apiBaseUrl={apiBaseUrl}
-        apiHeaders={API_HEADERS}
-        onNavigateArticle={(docCode, articleNumber) =>
-          openArticleDetail({
-            docCode,
-            articleNumber,
-            asOf: articleDetailTarget?.asOf || resolveArticleDrawerAsOf(activeSymbolic, asOfDate),
-          })
-        }
-        onAskAboutArticle={askInWorkspaceChat}
-      />
+      {articleDetailTarget && (
+        <Suspense fallback={null}>
+          <ArticleDetailDrawer
+            target={articleDetailTarget}
+            onClose={() => setArticleDetailTarget(null)}
+            apiBaseUrl={apiBaseUrl}
+            apiHeaders={API_HEADERS}
+            onNavigateArticle={(docCode, articleNumber) =>
+              openArticleDetail({
+                docCode,
+                articleNumber,
+                asOf: articleDetailTarget?.asOf || resolveArticleDrawerAsOf(activeSymbolic, asOfDate),
+              })
+            }
+            onAskAboutArticle={askInWorkspaceChat}
+          />
+        </Suspense>
+      )}
       {serverConfigModalNode}
     </div>
   );
