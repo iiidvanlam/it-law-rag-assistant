@@ -86,3 +86,30 @@ export function downloadHtmlFallback(filename, htmlString) {
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
 }
+
+export function getSpeechRecognitionConstructor(win = globalThis.window) {
+  if (!win || typeof win !== 'object') return null;
+  const ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+  return typeof ctor === 'function' ? ctor : null;
+}
+
+export function formatSpeechErrorMessage(errorCode = '') {
+  const code = String(errorCode || '').trim().toLowerCase();
+  if (code === 'aborted') return '';
+  if (code === 'unsupported') {
+    return 'Thiết bị hoặc trình duyệt hiện tại chưa hỗ trợ nhập liệu giọng nói. Bạn vui lòng nhập câu hỏi bằng bàn phím.';
+  }
+  if (code === 'not-allowed' || code === 'service-not-allowed') {
+    return 'Chưa cấp quyền micro hoặc môi trường thiết bị chặn thu âm giọng nói.';
+  }
+  if (code === 'audio-capture') {
+    return 'Không tìm thấy thiết bị micro hoạt động. Vui lòng kiểm tra micro của bạn.';
+  }
+  if (code === 'no-speech') {
+    return 'Chưa nhận diện được giọng nói. Hãy thử nói rõ hơn gần micro.';
+  }
+  if (code === 'network') {
+    return 'Lỗi kết nối mạng khi nhận diện giọng nói. Vui lòng thử lại.';
+  }
+  return 'Không thể thu âm giọng nói lúc này. Vui lòng nhập câu hỏi bằng bàn phím.';
+}

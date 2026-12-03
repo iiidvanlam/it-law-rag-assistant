@@ -29,6 +29,8 @@ import {
 } from './utils/appRouter';
 import {
   downloadHtmlFallback,
+  formatSpeechErrorMessage,
+  getSpeechRecognitionConstructor,
   isCapacitorNative,
   persistApiBaseUrl,
   resetPersistedApiBaseUrl,
@@ -547,8 +549,28 @@ function App() {
   const [renameDraft, setRenameDraft] = useState('');
   const [selectedTopicFilter, setSelectedTopicFilter] = useState('ALL');
   const [isListening, setIsListening] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
   const [speakingMsgIdx, setSpeakingMsgIdx] = useState(null);
   const recognitionRef = useRef(null);
+  const voiceNoticeTimerRef = useRef(null);
+  const speechSupported = useMemo(
+    () => Boolean(getSpeechRecognitionConstructor()) && !nativeMobile,
+    [nativeMobile]
+  );
+
+  const showVoiceNotice = useCallback((msg) => {
+    if (voiceNoticeTimerRef.current) {
+      window.clearTimeout(voiceNoticeTimerRef.current);
+      voiceNoticeTimerRef.current = null;
+    }
+    setVoiceNotice(msg);
+    if (msg) {
+      voiceNoticeTimerRef.current = window.setTimeout(() => {
+        setVoiceNotice('');
+        voiceNoticeTimerRef.current = null;
+      }, 4500);
+    }
+  }, []);
 
   const chatEndRef = useRef(null);
   const scrollViewportRef = useRef(null);
@@ -676,6 +698,9 @@ function App() {
 
   useEffect(() => {
     return () => {
+      if (voiceNoticeTimerRef.current) {
+        window.clearTimeout(voiceNoticeTimerRef.current);
+      }
       try {
         recognitionRef.current?.stop?.();
         window.speechSynthesis?.cancel?.();
@@ -758,9 +783,9 @@ function App() {
   );
 
   const toggleVoiceInput = () => {
-    const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognitionCtor) {
-      window.alert('Trình duyệt của bạn chưa hỗ trợ Web Speech API (khuyến nghị Chrome/Edge).');
+    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+    if (!SpeechRecognitionCtor || nativeMobile) {
+      showVoiceNotice(formatSpeechErrorMessage('unsupported'));
       return;
     }
     if (isListening) {
@@ -768,21 +793,31 @@ function App() {
       setIsListening(false);
       return;
     }
-    const recognition = new SpeechRecognitionCtor();
-    recognition.lang = 'vi-VN';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript || '';
-      if (transcript.trim()) {
-        setInput((prev) => (prev ? `${prev} ${transcript.trim()}` : transcript.trim()));
-      }
-    };
-    recognition.onerror = () => setIsListening(false);
-    recognition.onend = () => setIsListening(false);
-    recognitionRef.current = recognition;
-    setIsListening(true);
-    recognition.start();
+    showVoiceNotice('');
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = 'vi-VN';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript || '';
+        if (transcript.trim()) {
+          setInput((prev) => (prev ? `${prev} ${transcript.trim()}` : transcript.trim()));
+        }
+      };
+      recognition.onerror = (event) => {
+        setIsListening(false);
+        const msg = formatSpeechErrorMessage(event?.error);
+        if (msg) showVoiceNotice(msg);
+      };
+      recognition.onend = () => setIsListening(false);
+      recognitionRef.current = recognition;
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      showVoiceNotice(formatSpeechErrorMessage('service-not-allowed'));
+    }
   };
 
   const toggleReadAloud = (idx, rawText) => {
@@ -1989,6 +2024,19 @@ function App() {
                     className="chatgpt-textarea"
                   />
 
+                  {voiceNotice && (
+                    <div className="voice-inline-notice" role="status" aria-live="polite">
+                      <span>{voiceNotice}</span>
+                      <button
+                        type="button"
+                        onClick={() => showVoiceNotice('')}
+                        aria-label="Đóng thông báo giọng nói"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  )}
+
                   <div className="composer-bottom-row">
                     <div className="composer-tags">
                       <button
@@ -2019,16 +2067,18 @@ function App() {
                     </div>
 
                     <div className="composer-right-controls">
-                      <button
-                        type="button"
-                        className={`voice-mic-btn ${isListening ? 'listening' : ''}`}
-                        onClick={toggleVoiceInput}
-                        disabled={isLoading}
-                        title={isListening ? 'Dừng thu âm giọng nói' : 'Nhập câu hỏi bằng giọng nói tiếng Việt'}
-                        aria-label={isListening ? 'Dừng thu âm giọng nói' : 'Nhập câu hỏi bằng giọng nói'}
-                      >
-                        {isListening ? <MicOff size={15} /> : <Mic size={15} />}
-                      </button>
+                      {speechSupported && (
+                        <button
+                          type="button"
+                          className={`voice-mic-btn ${isListening ? 'listening' : ''}`}
+                          onClick={toggleVoiceInput}
+                          disabled={isLoading}
+                          title={isListening ? 'Dừng thu âm giọng nói' : 'Nhập câu hỏi bằng giọng nói tiếng Việt'}
+                          aria-label={isListening ? 'Dừng thu âm giọng nói' : 'Nhập câu hỏi bằng giọng nói'}
+                        >
+                          {isListening ? <MicOff size={15} /> : <Mic size={15} />}
+                        </button>
+                      )}
 
                       <button
                         type="submit"

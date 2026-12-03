@@ -1,0 +1,70 @@
+.lexit-auth-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.lexit-auth-mesh {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.lexit-auth-brand-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lexit-auth-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  text-decoration: none;
+  color: var(--auth-text-main, #f1f5f9);
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.625rem;
+  transition: opacity 0.15s ease;
+}
+
+.lexit-auth-brand-link:hover {
+  opacity: 0.9;
+}
+
+.lexit-auth-brand-link:focus-visible {
+  outline: none;
+  box-shadow: var(--auth-focus-ring, 0 0 0 3px rgba(59, 130, 246, 0.42));
+}
+
+.lexit-auth-brand-mark {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background: rgba(37, 99, 235, 0.22);
+  border: 1px solid rgba(96, 165, 250, 0.42);
+  color: #93c5fd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lexit-auth-wordmark {
+  font-size: 1.875rem;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.08rem;
+}
+
+.lexit-auth-wordmark strong {
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.lexit-auth-wordmark span {
+  font-weight: 600;
+  color: #93c5fd;
+}

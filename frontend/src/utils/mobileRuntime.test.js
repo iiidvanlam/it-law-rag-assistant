@@ -9,6 +9,8 @@ import {
   persistApiBaseUrl,
   resetPersistedApiBaseUrl,
   resolveInitialApiBaseUrl,
+  getSpeechRecognitionConstructor,
+  formatSpeechErrorMessage,
 } from './mobileRuntime.js';
 
 function createMemoryStorage() {
@@ -70,4 +72,33 @@ test('resolveInitialApiBaseUrl picks persisted URL, Android Emulator default, or
     resolveInitialApiBaseUrl({ isNative: true, storage: store }),
     DEFAULT_ANDROID_API_URL
   );
+});
+
+test('getSpeechRecognitionConstructor safely resolves SpeechRecognition or webkitSpeechRecognition', () => {
+  function MockStandard() {}
+  function MockWebkit() {}
+
+  assert.equal(getSpeechRecognitionConstructor(undefined), null);
+  assert.equal(getSpeechRecognitionConstructor(null), null);
+  assert.equal(getSpeechRecognitionConstructor({}), null);
+  assert.equal(getSpeechRecognitionConstructor({ SpeechRecognition: 'invalid' }), null);
+  assert.equal(
+    getSpeechRecognitionConstructor({ SpeechRecognition: MockStandard, webkitSpeechRecognition: MockWebkit }),
+    MockStandard
+  );
+  assert.equal(
+    getSpeechRecognitionConstructor({ webkitSpeechRecognition: MockWebkit }),
+    MockWebkit
+  );
+});
+
+test('formatSpeechErrorMessage returns user-friendly Vietnamese guidance and ignores aborted', () => {
+  assert.equal(formatSpeechErrorMessage('aborted'), '');
+  assert.match(formatSpeechErrorMessage('unsupported'), /giọng nói|trình duyệt|thiết bị/i);
+  assert.match(formatSpeechErrorMessage('not-allowed'), /quyền|micro/i);
+  assert.match(formatSpeechErrorMessage('service-not-allowed'), /quyền|micro|thiết bị/i);
+  assert.match(formatSpeechErrorMessage('audio-capture'), /micro/i);
+  assert.match(formatSpeechErrorMessage('no-speech'), /giọng nói/i);
+  assert.match(formatSpeechErrorMessage('network'), /kết nối|mạng/i);
+  assert.ok(formatSpeechErrorMessage('unknown-err').length > 0);
 });

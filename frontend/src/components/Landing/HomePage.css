@@ -1093,6 +1093,11 @@
   color: #dbeafe;
 }
 
+.lx-shield-emblem {
+  display: flex;
+  justify-content: center;
+}
+
 .lx-shield-outer-ring {
   width: 9.75rem;
   height: 9.75rem;
@@ -1136,7 +1141,7 @@
   z-index: 1;
   border-top: 1px solid var(--lx-border);
   background: rgba(3, 9, 20, 0.94);
-  padding: 3rem clamp(1.25rem, 3.5vw, 3rem) calc(2rem + var(--safe-bottom, 0px));
+  padding: 3rem clamp(1.25rem, 3.5vw, 3rem) calc(4.75rem + var(--safe-bottom, 0px));
 }
 
 .lx-footer-grid {

@@ -6,9 +6,37 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appCssPath = path.resolve(__dirname, '..', 'App.css');
+const appJsxPath = path.resolve(__dirname, '..', 'App.jsx');
+const homePageJsxPath = path.resolve(__dirname, '..', 'components', 'Landing', 'HomePage.jsx');
+const backdropJsxPath = path.resolve(
+  __dirname,
+  '..',
+  'components',
+  'Auth',
+  'AuthWireframeBackdrop.jsx'
+);
+const backdropCssPath = path.resolve(
+  __dirname,
+  '..',
+  'components',
+  'Auth',
+  'AuthWireframeBackdrop.css'
+);
 const indexCssPath = path.resolve(__dirname, '..', 'index.css');
+const workspaceShellCssPath = path.resolve(
+  __dirname,
+  '..',
+  'components',
+  'Workspace',
+  'WorkspaceShell.css'
+);
 const appCss = fs.readFileSync(appCssPath, 'utf8');
+const appJsx = fs.readFileSync(appJsxPath, 'utf8');
+const homePageJsx = fs.readFileSync(homePageJsxPath, 'utf8');
+const backdropJsx = fs.readFileSync(backdropJsxPath, 'utf8');
+const backdropCss = fs.readFileSync(backdropCssPath, 'utf8');
 const indexCss = fs.readFileSync(indexCssPath, 'utf8');
+const workspaceShellCss = fs.readFileSync(workspaceShellCssPath, 'utf8');
 
 test('index.css allows vertical document scrolling so landing, auth, and profile pages are never clipped', () => {
   const htmlBodyMatch = indexCss.match(/html,\s*body\s*\{[^}]*\}/s);
@@ -33,4 +61,35 @@ test('modal-card uses solid --bg-panel background so dark theme modals stay opaq
   const modalCardMatch = appCss.match(/\.modal-card\s*\{[^}]*\}/s);
   assert.ok(modalCardMatch, 'Expected .modal-card rule in App.css');
   assert.match(modalCardMatch[0], /background:\s*var\(--bg-panel\)/);
+});
+
+test('App.jsx does not use blocking window.alert for speech recognition feedback', () => {
+  assert.doesNotMatch(appJsx, /window\.alert\s*\(/);
+});
+
+test('HomePage.jsx stays free of internal tech jargon and demo placeholders', () => {
+  assert.doesNotMatch(
+    homePageJsx,
+    /PGVector|Neuro-Symbolic|HNSW|PBKDF2|Rule Engine|What-If Sandbox|Output Verifier|dev_preview|Đăng ký demo/i
+  );
+});
+
+test('AuthWireframeBackdrop imports its own fixed-position stylesheet so lazy-loading AuthPage never pushes /home down', () => {
+  assert.match(backdropJsx, /import\s+['"]\.\/AuthWireframeBackdrop\.css['"]/);
+  const backdropRule = backdropCss.match(/\.lexit-auth-backdrop\s*\{[^}]*\}/s);
+  assert.ok(backdropRule, 'Expected .lexit-auth-backdrop rule in AuthWireframeBackdrop.css');
+  assert.match(backdropRule[0], /position:\s*fixed/);
+  assert.match(backdropRule[0], /inset:\s*0/);
+  assert.match(backdropRule[0], /pointer-events:\s*none/);
+});
+
+test('WorkspaceShell.css defines sidebar brand emblem and standalone alert styles for direct /assistant/* entry', () => {
+  const emblemRule = workspaceShellCss.match(/\.lx-brand-emblem\s*\{[^}]*\}/s);
+  assert.ok(emblemRule, 'Expected .lx-brand-emblem rule in WorkspaceShell.css');
+  assert.match(emblemRule[0], /border-radius:/);
+
+  const errorAlertRule = workspaceShellCss.match(/\.lexit-auth-alert\.error\s*\{[^}]*\}/s);
+  assert.ok(errorAlertRule, 'Expected .lexit-auth-alert.error rule in WorkspaceShell.css');
+  assert.match(errorAlertRule[0], /background:\s*var\(--auth-error-bg,\s*rgba\(/);
+  assert.match(errorAlertRule[0], /color:\s*var\(--auth-error-text,\s*#/);
 });

@@ -1844,7 +1844,7 @@
 
 @media (max-width: 480px) {
   .chatgpt-scroll-viewport {
-    padding: 16px 12px 210px 12px;
+    padding: 16px 12px 265px 12px;
   }
   .chatgpt-composer-zone {
     padding: 10px 10px 14px 10px;
@@ -1979,6 +1979,31 @@
   background: #be123c;
   border-color: #be123c;
   color: #ffffff;
+}
+
+.voice-inline-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--status-amber-bg);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: var(--status-amber);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.voice-inline-notice button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .source-card-actions {

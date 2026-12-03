@@ -1,5 +1,6 @@
 import React from 'react';
 import { Scale } from 'lucide-react';
+import './AuthWireframeBackdrop.css';
 
 const LEFT_FAN_LINES = Array.from({ length: 14 }, (_, idx) => ({
   id: `left-${idx}`,
