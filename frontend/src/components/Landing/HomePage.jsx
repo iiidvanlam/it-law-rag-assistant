@@ -21,7 +21,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { UserAvatar } from '../../LegalWorkspaceModals';
+import { UserAvatar } from '../Common/UserAvatar';
 import { AuthWireframeBackdrop } from '../Auth/AuthWireframeBackdrop';
 import { ContactInquiryModal } from './ContactInquiryModal';
 import './HomePage.css';

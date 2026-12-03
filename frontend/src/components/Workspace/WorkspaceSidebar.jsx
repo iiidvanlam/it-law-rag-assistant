@@ -23,7 +23,7 @@ import {
   User,
   Wifi,
 } from 'lucide-react';
-import { UserAvatar } from '../../LegalWorkspaceModals';
+import { UserAvatar } from '../Common/UserAvatar';
 
 export function WorkspaceSidebar({
   sidebarOpen,

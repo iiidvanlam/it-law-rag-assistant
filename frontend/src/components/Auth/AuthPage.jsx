@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { AlertTriangle, ArrowRight, CheckCircle2, LogOut, Sparkles, X } from 'lucide-react';
-import { UserAvatar } from '../../LegalWorkspaceModals';
+import { UserAvatar } from '../Common/UserAvatar';
 import { AuthBrandHeader, AuthWireframeBackdrop } from './AuthWireframeBackdrop';
 import { GoogleAuthSlot } from './GoogleAuthSlot';
 import { LoginForm } from './LoginForm';

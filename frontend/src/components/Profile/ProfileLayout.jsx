@@ -22,7 +22,7 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import { UserAvatar } from '../../LegalWorkspaceModals';
+import { UserAvatar } from '../Common/UserAvatar';
 import { AUTH_ROLE_OPTIONS, evaluatePasswordStrength } from '../Auth/authHelpers';
 import './ProfileLayout.css';
 
