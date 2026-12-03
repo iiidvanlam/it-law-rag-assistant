@@ -33,10 +33,13 @@ export function GoogleAuthSlot({
   onEndLoading,
   onAuthSuccess,
   onError,
+  onOpenServerConfig,
 }) {
   const envGoogleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
   const [googleClientId, setGoogleClientId] = useState(envGoogleClientId);
   const [configLoaded, setConfigLoaded] = useState(Boolean(envGoogleClientId));
+  const [networkError, setNetworkError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [failedSlotKey, setFailedSlotKey] = useState('');
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const googleBtnRef = useRef(null);
@@ -47,19 +50,26 @@ export function GoogleAuthSlot({
     if (envGoogleClientId) return undefined;
     let cancelled = false;
     axios
-      .get(`${apiBaseUrl}/auth/google-config`, { headers: apiHeaders })
+      .get(`${apiBaseUrl}/auth/google-config`, { headers: apiHeaders, timeout: 6000 })
       .then((res) => {
         if (cancelled) return;
+        setNetworkError(false);
         setGoogleClientId(String(res.data?.client_id || '').trim());
         setConfigLoaded(true);
       })
-      .catch(() => {
-        if (!cancelled) setConfigLoaded(true);
+      .catch((err) => {
+        if (cancelled) return;
+        const isNetErr = !err?.response;
+        setNetworkError(isNetErr);
+        setConfigLoaded(true);
+        if (isNetErr) {
+          setShowSetupGuide(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [envGoogleClientId, apiBaseUrl, apiHeaders]);
+  }, [envGoogleClientId, apiBaseUrl, apiHeaders, retryCount]);
 
   const handleGoogleCredential = useCallback(
     async (credentialResponse) => {
@@ -152,7 +162,7 @@ export function GoogleAuthSlot({
         aria-expanded={showSetupGuide}
       >
         <GoogleBrandIcon />
-        <span>{configLoaded ? actionLabel : 'Đang kết nối Google...'}</span>
+        <span>{configLoaded ? actionLabel : 'Đang kết nối máy chủ...'}</span>
       </button>
 
       {sdkFailed && (
@@ -162,22 +172,63 @@ export function GoogleAuthSlot({
       )}
 
       {showSetupGuide && (
-        <div className="lexit-auth-google-guide" role="region" aria-label="Hướng dẫn Google OAuth">
-          <p className="lexit-auth-guide-title">
-            {googleClientId
-              ? 'Không thể tải nút Google OAuth trực tiếp:'
-              : 'Chưa cấu hình GOOGLE_CLIENT_ID trên máy chủ:'}
-          </p>
-          <ol className="lexit-auth-guide-list">
-            <li>
-              Khai báo <code>GOOGLE_CLIENT_ID=...</code> trong <code>backend/.env</code> (Google Cloud
-              OAuth Web Client).
-            </li>
-            <li>
-              Thêm <code>http://localhost:5173</code> vào <em>Authorized JavaScript origins</em> rồi
-              khởi động lại backend.
-            </li>
-          </ol>
+        <div className="lexit-auth-google-guide" role="region" aria-label="Trạng thái kết nối và Google OAuth">
+          {networkError ? (
+            <>
+              <p className="lexit-auth-guide-title">
+                Chưa kết nối được máy chủ Backend (<code>{apiBaseUrl}</code>):
+              </p>
+              <ol className="lexit-auth-guide-list">
+                <li>
+                  Chạy <code>python main.py</code> trong thư mục <code>backend/</code> (và bật{' '}
+                  <strong>Docker Desktop</strong> chạy <code>docker compose up -d</code> cho PostgreSQL).
+                </li>
+                <li>
+                  Máy ảo Android dùng <code>http://10.0.2.2:8000</code>; điện thoại thật dùng{' '}
+                  <code>http://&lt;IP-WiFi&gt;:8000</code> (hoặc <code>http://127.0.0.1:8000</code> khi cắm cáp USB).
+                </li>
+              </ol>
+              <div className="lexit-auth-guide-actions">
+                {onOpenServerConfig && (
+                  <button
+                    type="button"
+                    className="lexit-auth-guide-btn primary"
+                    onClick={onOpenServerConfig}
+                  >
+                    Đổi máy chủ API
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="lexit-auth-guide-btn"
+                  onClick={() => {
+                    setConfigLoaded(false);
+                    setRetryCount((c) => c + 1);
+                  }}
+                >
+                  Thử kết nối lại
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="lexit-auth-guide-title">
+                {googleClientId
+                  ? 'Không thể tải nút Google OAuth trực tiếp:'
+                  : 'Chưa cấu hình GOOGLE_CLIENT_ID trên máy chủ:'}
+              </p>
+              <ol className="lexit-auth-guide-list">
+                <li>
+                  Khai báo <code>GOOGLE_CLIENT_ID=...</code> trong <code>backend/.env</code> (Google Cloud
+                  OAuth Web Client).
+                </li>
+                <li>
+                  Thêm cả <code>http://localhost:5173</code> (Web) và <code>http://localhost</code>{' '}
+                  (App Android) vào <em>Authorized JavaScript origins</em> rồi khởi động lại backend.
+                </li>
+              </ol>
+            </>
+          )}
         </div>
       )}
     </div>

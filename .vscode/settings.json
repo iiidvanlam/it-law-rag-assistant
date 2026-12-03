@@ -1,3 +1,9 @@
 {
-    "python.terminal.useEnvFile": true
+  "python.terminal.useEnvFile": true,
+  "emulator.emulatorPathWindows": "%LOCALAPPDATA%\\Android\\Sdk\\emulator",
+  "terminal.integrated.env.windows": {
+    "ANDROID_HOME": "${env:LOCALAPPDATA}\\Android\\Sdk",
+    "ANDROID_SDK_ROOT": "${env:LOCALAPPDATA}\\Android\\Sdk",
+    "Path": "${env:LOCALAPPDATA}\\Android\\Sdk\\platform-tools;${env:LOCALAPPDATA}\\Android\\Sdk\\emulator;${env:Path}"
+  }
 }

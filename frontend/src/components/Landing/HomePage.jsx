@@ -58,6 +58,7 @@ export function HomePage({
   currentUser,
   onNavigate,
   onOpenBenchmark,
+  onOpenServerConfig,
   onLogout,
 }) {
   const [stats, setStats] = useState({
@@ -638,6 +639,11 @@ export function HomePage({
             <button type="button" onClick={() => setShowContactModal(true)}>
               Gửi yêu cầu hỗ trợ kỹ thuật
             </button>
+            {onOpenServerConfig && (
+              <button type="button" onClick={onOpenServerConfig}>
+                Cấu hình kết nối máy chủ API
+              </button>
+            )}
           </div>
         </div>
 

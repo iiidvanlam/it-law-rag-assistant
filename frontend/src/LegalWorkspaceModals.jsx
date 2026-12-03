@@ -33,6 +33,10 @@ import {
   safeCopyToClipboard,
   extractBase64FromDataUrl,
 } from './utils/legalHelpers';
+import {
+  downloadHtmlFallback,
+  isCapacitorNative,
+} from './utils/mobileRuntime';
 
 function useModalFocusManagement(isOpen, focusTargetRef) {
   const previousFocusRef = useRef(null);
@@ -1077,16 +1081,17 @@ export function LegalDraftingModal({
   };
 
   const handlePrint = () => {
-    const win = window.open('', '_blank', 'width=860,height=760');
+    const htmlDoc = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${escapeHtml(
+      draftResult?.title || 'Bản thảo LexIT'
+    )}</title><style>body{font-family:'Times New Roman',serif;max-width:780px;margin:36px auto;line-height:1.6;white-space:pre-wrap;}</style></head><body>${escapeHtml(
+      editableMarkdown
+    )}<script>window.print();</script></body></html>`;
+    const win = isCapacitorNative() ? null : window.open('', '_blank', 'width=860,height=760');
     if (win) {
-      win.document.write(
-        `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${escapeHtml(
-          draftResult?.title || 'Bản thảo LexIT'
-        )}</title><style>body{font-family:'Times New Roman',serif;max-width:780px;margin:36px auto;line-height:1.6;white-space:pre-wrap;}</style></head><body>${escapeHtml(
-          editableMarkdown
-        )}<script>window.print();</script></body></html>`
-      );
+      win.document.write(htmlDoc);
       win.document.close();
+    } else {
+      downloadHtmlFallback(`${templateType.toLowerCase()}_ban_thao_lexit.html`, htmlDoc);
     }
   };
 

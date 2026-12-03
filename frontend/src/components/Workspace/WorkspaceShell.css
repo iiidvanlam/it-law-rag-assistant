@@ -39,7 +39,7 @@
   border-right: 1px solid var(--ws-border);
   display: flex;
   flex-direction: column;
-  padding: 1rem 0.875rem 0.875rem;
+  padding: calc(1rem + var(--safe-top, 0px)) 0.875rem calc(0.875rem + var(--safe-bottom, 0px));
   gap: 0.875rem;
   transition: width 0.2s ease, min-width 0.2s ease, padding 0.2s ease, transform 0.2s ease;
 }

@@ -135,7 +135,7 @@ _ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:4173,http://127.0.0.1:4173,http://localhost:3000,http://127.0.0.1:3000",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:4173,http://127.0.0.1:4173,http://localhost:3000,http://127.0.0.1:3000,http://localhost,https://localhost,capacitor://localhost",
     ).split(",")
     if origin.strip()
 ]
@@ -5660,4 +5660,6 @@ def submit_contact_inquiry_endpoint(request: ContactInquiryRequest):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True, app_dir=str(_BACKEND_DIR))
+    bind_host = os.getenv("BACKEND_HOST", "0.0.0.0").strip() or "0.0.0.0"
+    bind_port = int(os.getenv("BACKEND_PORT", "8000"))
+    uvicorn.run("main:app", host=bind_host, port=bind_port, reload=True, app_dir=str(_BACKEND_DIR))

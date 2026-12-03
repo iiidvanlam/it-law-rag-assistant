@@ -21,6 +21,7 @@ import {
   Sparkles,
   Trash2,
   User,
+  Wifi,
 } from 'lucide-react';
 import { UserAvatar } from '../../LegalWorkspaceModals';
 
@@ -48,6 +49,7 @@ export function WorkspaceSidebar({
   onOpenDrafting,
   onOpenCompliance,
   onOpenBenchmark,
+  onOpenServerConfig,
   onLogout,
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -353,6 +355,19 @@ export function WorkspaceSidebar({
               <BarChart3 size={15} />
               <span>Kiểm chứng 40 ca</span>
             </button>
+            {onOpenServerConfig && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  onOpenServerConfig();
+                }}
+              >
+                <Wifi size={15} />
+                <span>Máy chủ API</span>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"

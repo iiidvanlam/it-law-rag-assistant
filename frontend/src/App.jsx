@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import axios from 'axios';
+import { App as CapacitorApp } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   Send, Loader2, Scale, ToggleLeft, ToggleRight,
   ShieldCheck, Cpu, GitBranch, CheckCircle2,
@@ -31,12 +33,20 @@ import { LegalDocumentSearchPage } from './components/Workspace/LegalDocumentSea
 import { PrecedentSearchPage } from './components/Workspace/PrecedentSearchPage';
 import { LegalUpdatePage } from './components/Workspace/LegalUpdatePage';
 import { ProfileLayout } from './components/Profile/ProfileLayout';
+import { ServerConfigModal } from './components/Mobile/ServerConfigModal';
 import {
   parseAppRoute,
   isProtectedShell,
   buildLoginRedirectPath,
   sanitizeNextPath,
 } from './utils/appRouter';
+import {
+  downloadHtmlFallback,
+  isCapacitorNative,
+  persistApiBaseUrl,
+  resetPersistedApiBaseUrl,
+  resolveInitialApiBaseUrl,
+} from './utils/mobileRuntime';
 import {
   parseStatuteTarget,
   formatRuleBadge,
@@ -53,7 +63,8 @@ import {
   formatApiErrorMessage,
 } from './utils/legalHelpers';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+const ENV_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const MOBILE_ENV_API_BASE_URL = import.meta.env.VITE_MOBILE_API_BASE_URL || '';
 const API_HEADERS = import.meta.env.VITE_LAW_API_KEY
   ? { 'X-API-Key': import.meta.env.VITE_LAW_API_KEY }
   : {};
@@ -111,7 +122,7 @@ const SAMPLE_QUESTIONS = [
 // ============================================================================
 const SUPPORTED_SANDBOX_DECREES = new Set(['15/2020/NĐ-CP', '174/2026/NĐ-CP', '330/2026/NĐ-CP']);
 
-function WhatIfSandbox({ penaltyCalcs = [] }) {
+function WhatIfSandbox({ penaltyCalcs = [], apiBaseUrl }) {
   const [simSubject, setSimSubject] = useState('INDIVIDUAL'); // 'ORGANIZATION' | 'INDIVIDUAL'
   const [simAgeGroup, setSimAgeGroup] = useState('ADULT');    // 'ADULT' | '16_18' | '14_16' | 'UNDER_14'
   const [simulation, setSimulation] = useState(null);
@@ -129,7 +140,7 @@ function WhatIfSandbox({ penaltyCalcs = [] }) {
     if (!isSupported) return undefined;
     let cancelled = false;
     axios.post(
-      `${API_BASE_URL}/penalty/simulate`,
+      `${apiBaseUrl}/penalty/simulate`,
       { action_id: primary.action_id, subject: simSubject, age: selectedAge },
       { headers: API_HEADERS },
     ).then((response) => {
@@ -143,7 +154,7 @@ function WhatIfSandbox({ penaltyCalcs = [] }) {
       }
     });
     return () => { cancelled = true; };
-  }, [isSupported, primary, selectedAge, simAgeGroup, simSubject, simulationKey]);
+  }, [apiBaseUrl, isSupported, primary, selectedAge, simAgeGroup, simSubject, simulationKey]);
 
   if (!isSupported) return null;
   const currentSimulation = simulation?.key === simulationKey ? simulation.data : null;
@@ -341,10 +352,12 @@ function exportLegalAdvisoryReport(questionText, botMsg) {
 </body>
 </html>`;
 
-  const win = window.open('', '_blank', 'width=900,height=800');
+  const win = isCapacitorNative() ? null : window.open('', '_blank', 'width=900,height=800');
   if (win) {
     win.document.write(html);
     win.document.close();
+  } else {
+    downloadHtmlFallback('Phieu_Tu_Van_Phap_Ly_LexIT.html', html);
   }
 }
 
@@ -575,6 +588,19 @@ function getConversationSignature(conv) {
 }
 
 function App() {
+  const nativeMobile = useMemo(() => isCapacitorNative(), []);
+  const [apiBaseUrl, setApiBaseUrl] = useState(() =>
+    resolveInitialApiBaseUrl({
+      envUrl: ENV_API_BASE_URL,
+      mobileEnvUrl: MOBILE_ENV_API_BASE_URL,
+      isNative: isCapacitorNative(),
+    })
+  );
+  const [showServerModal, setShowServerModal] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 768 : true
+  );
+
   // Toàn bộ định tuyến ứng dụng 3 Shell (/home, /auth/*, /assistant/*, /profile/*)
   const [appRoute, setAppRoute] = useState(() =>
     parseAppRoute(window.location.pathname, window.location.search)
@@ -593,6 +619,9 @@ function App() {
       }
     }
     setAppRoute(parseAppRoute(url.pathname, url.search));
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      setSidebarOpen(false);
+    }
   }, []);
 
   // Chuẩn hóa URL "/" -> "/home" và đồng bộ nút Back/Forward của trình duyệt
@@ -609,11 +638,14 @@ function App() {
 
   // Đặt data-theme phù hợp cho từng shell (Light cho /profile/*, Dark cho /home, /auth/*, /assistant/*)
   useEffect(() => {
-    document.documentElement.setAttribute(
-      'data-theme',
-      appRoute.shell === 'profile' ? 'light' : 'dark'
-    );
-  }, [appRoute.shell]);
+    const isLightShell = appRoute.shell === 'profile';
+    document.documentElement.setAttribute('data-theme', isLightShell ? 'light' : 'dark');
+    if (nativeMobile) {
+      StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+      StatusBar.setStyle({ style: isLightShell ? Style.Light : Style.Dark }).catch(() => {});
+      StatusBar.setBackgroundColor({ color: isLightShell ? '#ffffff' : '#040d1d' }).catch(() => {});
+    }
+  }, [appRoute.shell, nativeMobile]);
 
   // Quản lý danh sách cuộc trò chuyện (đồng bộ PostgreSQL + bộ nhớ đệm localStorage)
   const [conversations, setConversations] = useState(() => {
@@ -639,7 +671,6 @@ function App() {
   const [activeConvId, setActiveConvId] = useState(() => conversations[0]?.id || 'conv-default');
   const [input, setInput] = useState('');
   const [asOfDate, setAsOfDate] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isComparisonMode, setIsComparisonMode] = useState(false);
   const [showSymbolicPanel, setShowSymbolicPanel] = useState(false);
   const [isGraphFullscreen, setIsGraphFullscreen] = useState(false);
@@ -709,7 +740,7 @@ function App() {
       syncedSignaturesRef.current.set(conv.id, sig);
       axios
         .put(
-          `${API_BASE_URL}/conversations/${encodeURIComponent(conv.id)}`,
+          `${apiBaseUrl}/conversations/${encodeURIComponent(conv.id)}`,
           {
             id: conv.id,
             title: conv.title || 'Cuộc trò chuyện mới',
@@ -723,7 +754,7 @@ function App() {
           syncedSignaturesRef.current.delete(conv.id);
         });
     },
-    [userToken]
+    [apiBaseUrl, userToken]
   );
 
   // Tự động đồng bộ hội thoại đang mở về PostgreSQL khi AI trả lời xong
@@ -740,7 +771,7 @@ function App() {
     const headers = { ...API_HEADERS, 'X-User-Token': userToken };
 
     axios
-      .get(`${API_BASE_URL}/auth/me`, { headers })
+      .get(`${apiBaseUrl}/auth/me`, { headers })
       .then((res) => {
         if (!cancelled && res.data?.user) {
           setCurrentUser(res.data.user);
@@ -766,7 +797,7 @@ function App() {
       });
 
     axios
-      .get(`${API_BASE_URL}/conversations`, { headers, params: { limit: 50 } })
+      .get(`${apiBaseUrl}/conversations`, { headers, params: { limit: 50 } })
       .then((res) => {
         if (cancelled) return;
         const serverItems = Array.isArray(res.data?.items) ? res.data.items : [];
@@ -799,7 +830,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [userToken]);
+  }, [apiBaseUrl, userToken]);
 
   useEffect(() => {
     return () => {
@@ -877,6 +908,9 @@ function App() {
         .reverse()
         .find((m) => m.symbolicData)?.symbolicData;
       setCurrentSymbolicData(lastSym || null);
+      if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+        setSidebarOpen(false);
+      }
     },
     [activeConvId, conversations]
   );
@@ -932,24 +966,51 @@ function App() {
     window.speechSynthesis.speak(utter);
   };
 
-  // Kiểm tra sức khỏe Backend & PGVector ngay khi mở App
-  const checkBackendHealth = useCallback(() => {
-    axios
-      .get(`${API_BASE_URL}/health`, { headers: API_HEADERS })
-      .then((res) => {
-        setBackendStatus({
-          pgvector: Boolean(res.data?.pgvector_ready),
-          vectorCount: typeof res.data?.vector_count === 'number' ? res.data.vector_count : null,
+  // Kiểm tra sức khỏe Backend & PGVector ngay khi mở App hoặc đổi máy chủ API
+  const checkBackendHealth = useCallback(
+    (overrideUrl) => {
+      const targetBase = overrideUrl || apiBaseUrl;
+      axios
+        .get(`${targetBase}/health`, { headers: API_HEADERS })
+        .then((res) => {
+          setBackendStatus({
+            pgvector: Boolean(res.data?.pgvector_ready),
+            vectorCount: typeof res.data?.vector_count === 'number' ? res.data.vector_count : null,
+          });
+        })
+        .catch(() => {
+          setBackendStatus({ pgvector: false, vectorCount: null });
         });
-      })
-      .catch(() => {
-        setBackendStatus({ pgvector: false, vectorCount: null });
-      });
-  }, []);
+    },
+    [apiBaseUrl]
+  );
 
   useEffect(() => {
     checkBackendHealth();
   }, [checkBackendHealth]);
+
+  const handleSaveApiUrl = useCallback(
+    (nextUrl) => {
+      const saved = persistApiBaseUrl(nextUrl);
+      if (saved) {
+        setApiBaseUrl(saved);
+        checkBackendHealth(saved);
+      }
+    },
+    [checkBackendHealth]
+  );
+
+  const handleResetApiUrl = useCallback(() => {
+    resetPersistedApiBaseUrl();
+    const fallback = resolveInitialApiBaseUrl({
+      envUrl: ENV_API_BASE_URL,
+      mobileEnvUrl: MOBILE_ENV_API_BASE_URL,
+      isNative: nativeMobile,
+    });
+    setApiBaseUrl(fallback);
+    checkBackendHealth(fallback);
+    return fallback;
+  }, [checkBackendHealth, nativeMobile]);
 
   useEffect(() => {
     if (isNearBottomRef.current) {
@@ -998,7 +1059,7 @@ function App() {
       syncedSignaturesRef.current.delete(id);
       if (userToken) {
         axios
-          .delete(`${API_BASE_URL}/conversations/${encodeURIComponent(id)}`, {
+          .delete(`${apiBaseUrl}/conversations/${encodeURIComponent(id)}`, {
             headers: { ...API_HEADERS, 'X-User-Token': userToken },
           })
           .catch(() => {
@@ -1018,7 +1079,7 @@ function App() {
         return remaining;
       });
     },
-    [activeConvId, userToken]
+    [activeConvId, apiBaseUrl, userToken]
   );
 
   // Vũ khí 1: Xử lý tải lên ảnh chụp màn hình / PDF bằng chứng để OCR tự động
@@ -1043,7 +1104,7 @@ function App() {
     reader.onload = async () => {
       try {
         const base64Part = extractBase64FromDataUrl(reader.result);
-        const res = await axios.post(`${API_BASE_URL}/analyze-evidence`, {
+        const res = await axios.post(`${apiBaseUrl}/analyze-evidence`, {
           filename: file.name,
           content_base64: base64Part,
         }, { headers: API_HEADERS });
@@ -1082,7 +1143,7 @@ function App() {
     setIsLoadingBenchmark(true);
     setBenchmarkError('');
     try {
-      const res = await axios.get(`${API_BASE_URL}/benchmark/run`, { params: { live }, headers: API_HEADERS });
+      const res = await axios.get(`${apiBaseUrl}/benchmark/run`, { params: { live }, headers: API_HEADERS });
       setBenchmarkData(res.data);
     } catch (err) {
       console.error('Lỗi chạy benchmark:', err);
@@ -1095,7 +1156,7 @@ function App() {
     } finally {
       setIsLoadingBenchmark(false);
     }
-  }, []);
+  }, [apiBaseUrl]);
 
   // Gửi câu hỏi với luồng Streaming thời gian thực
   const sendMessage = async (questionText) => {
@@ -1166,7 +1227,7 @@ function App() {
     setIsLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/chat/stream`, {
+      const res = await fetch(`${apiBaseUrl}/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...API_HEADERS },
         signal: controller.signal,
@@ -1333,7 +1394,7 @@ function App() {
       let recovered = false;
       if (error?.status !== 401 && error?.status !== 413 && error?.status !== 429) {
         try {
-          const fallbackRes = await fetch(`${API_BASE_URL}/chat`, {
+          const fallbackRes = await fetch(`${apiBaseUrl}/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...API_HEADERS },
             signal: controller.signal,
@@ -1379,7 +1440,7 @@ function App() {
       if (!recovered) {
         const errText = error?.status
           ? `⚠️ **Yêu cầu không thành công (HTTP ${error.status}):** ${error.detail || 'Máy chủ từ chối yêu cầu hoặc quá tải tạm thời. Vui lòng thử lại.'}`
-          : '⚠️ **Không thể kết nối tới máy chủ Backend (`http://127.0.0.1:8000`).**\n\nHãy đảm bảo bạn đã chạy lệnh `python main.py` trong thư mục `backend/` và container Docker PostgreSQL (`law_postgres_graph`) đang hoạt động.';
+          : `⚠️ **Không thể kết nối tới máy chủ Backend (\`${apiBaseUrl}\`).**\n\nHãy đảm bảo máy tính đang chạy \`python main.py\` trong thư mục \`backend/\`, Docker PostgreSQL (\`law_postgres_graph\`) đang bật, hoặc mở **Cài đặt → Máy chủ API** để cấu hình lại địa chỉ IP mạng LAN.`;
         setConversations((prev) =>
           prev.map((c) =>
             c.id === targetConvId
@@ -1449,6 +1510,95 @@ function App() {
     sendMessage(promptText);
   };
 
+  // Nút Back vật lý / cử chỉ trên Android (Capacitor)
+  const backHandlerRef = useRef(null);
+  useEffect(() => {
+    backHandlerRef.current = ({ canGoBack } = {}) => {
+      if (articleDetailTarget) {
+        setArticleDetailTarget(null);
+        return;
+      }
+      if (showServerModal) {
+        setShowServerModal(false);
+        return;
+      }
+      if (showComplianceModal) {
+        setShowComplianceModal(false);
+        return;
+      }
+      if (showDraftingModal) {
+        setShowDraftingModal(false);
+        return;
+      }
+      if (showBenchmarkModal) {
+        setShowBenchmarkModal(false);
+        return;
+      }
+      if (showSymbolicPanel) {
+        setIsGraphFullscreen(false);
+        setShowSymbolicPanel(false);
+        return;
+      }
+      if (appRoute.shell === 'workspace' && sidebarOpen && window.innerWidth <= 768) {
+        setSidebarOpen(false);
+        return;
+      }
+      if (appRoute.shell !== 'home') {
+        if (canGoBack && window.history.length > 1) {
+          window.history.back();
+        } else {
+          navigateTo('/home', { replace: true });
+        }
+        return;
+      }
+      CapacitorApp.exitApp().catch(() => {});
+    };
+  }, [
+    appRoute.shell,
+    articleDetailTarget,
+    navigateTo,
+    showBenchmarkModal,
+    showComplianceModal,
+    showDraftingModal,
+    showServerModal,
+    showSymbolicPanel,
+    sidebarOpen,
+  ]);
+
+  useEffect(() => {
+    if (!nativeMobile) return undefined;
+    let listenerHandle = null;
+    let active = true;
+    CapacitorApp.addListener('backButton', (event) => {
+      backHandlerRef.current?.(event);
+    })
+      .then((handle) => {
+        if (active) {
+          listenerHandle = handle;
+        } else {
+          handle.remove();
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      listenerHandle?.remove?.();
+    };
+  }, [nativeMobile]);
+
+  const serverConfigModalNode = (
+    <ServerConfigModal
+      key={`${apiBaseUrl}-${showServerModal ? 'open' : 'closed'}`}
+      isOpen={showServerModal}
+      onClose={() => setShowServerModal(false)}
+      currentApiUrl={apiBaseUrl}
+      apiHeaders={API_HEADERS}
+      isNative={nativeMobile}
+      onSaveApiUrl={handleSaveApiUrl}
+      onResetDefault={handleResetApiUrl}
+    />
+  );
+
   // ====================================================================
   // SHELL 1: PUBLIC DARK MARKETING LANDING (/home)
   // ====================================================================
@@ -1456,11 +1606,12 @@ function App() {
     return (
       <div className="lx-home-shell-wrap dark-theme">
         <HomePage
-          apiBaseUrl={API_BASE_URL}
+          apiBaseUrl={apiBaseUrl}
           apiHeaders={API_HEADERS}
           currentUser={currentUser}
           onNavigate={navigateTo}
           onOpenBenchmark={() => handleRunBenchmark(false)}
+          onOpenServerConfig={() => setShowServerModal(true)}
           onLogout={() => {
             handleLogout();
             navigateTo('/home');
@@ -1474,6 +1625,7 @@ function App() {
           error={benchmarkError}
           onRunBenchmark={handleRunBenchmark}
         />
+        {serverConfigModalNode}
       </div>
     );
   }
@@ -1489,26 +1641,30 @@ function App() {
     );
 
     return (
-      <AuthPage
-        mode={authMode}
-        onChangeMode={(nextMode) => {
-          const targetAuthPath =
-            nextMode === 'register'
-              ? `/auth/register?next=${encodeURIComponent(redirectDestination)}`
-              : buildLoginRedirectPath(redirectDestination);
-          navigateTo(targetAuthPath);
-        }}
-        onClose={() => navigateTo('/home')}
-        onAuthComplete={() => navigateTo(redirectDestination, { replace: true })}
-        apiBaseUrl={API_BASE_URL}
-        apiHeaders={API_HEADERS}
-        currentUser={currentUser}
-        onAuthSuccess={handleAuthSuccess}
-        onLogout={() => {
-          handleLogout();
-          navigateTo('/home');
-        }}
-      />
+      <>
+        <AuthPage
+          mode={authMode}
+          onChangeMode={(nextMode) => {
+            const targetAuthPath =
+              nextMode === 'register'
+                ? `/auth/register?next=${encodeURIComponent(redirectDestination)}`
+                : buildLoginRedirectPath(redirectDestination);
+            navigateTo(targetAuthPath);
+          }}
+          onClose={() => navigateTo('/home')}
+          onAuthComplete={() => navigateTo(redirectDestination, { replace: true })}
+          onOpenServerConfig={() => setShowServerModal(true)}
+          apiBaseUrl={apiBaseUrl}
+          apiHeaders={API_HEADERS}
+          currentUser={currentUser}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={() => {
+            handleLogout();
+            navigateTo('/home');
+          }}
+        />
+        {serverConfigModalNode}
+      </>
     );
   }
 
@@ -1517,24 +1673,27 @@ function App() {
   // ====================================================================
   if (appRoute.shell === 'profile') {
     return (
-      <ProfileLayout
-        key={`${appRoute.page}-${currentUser?.id || 'user'}`}
-        activeTab={appRoute.page}
-        currentUser={currentUser}
-        userToken={userToken}
-        apiBaseUrl={API_BASE_URL}
-        apiHeaders={API_HEADERS}
-        conversations={conversations}
-        onNavigate={navigateTo}
-        onAuthSuccess={handleAuthSuccess}
-        onLogout={() => {
-          handleLogout();
-          navigateTo('/home');
-        }}
-        onSelectConversation={selectConversationById}
-        onDeleteConversation={deleteConversation}
-        onNewChat={createNewChat}
-      />
+      <>
+        <ProfileLayout
+          key={`${appRoute.page}-${currentUser?.id || 'user'}`}
+          activeTab={appRoute.page}
+          currentUser={currentUser}
+          userToken={userToken}
+          apiBaseUrl={apiBaseUrl}
+          apiHeaders={API_HEADERS}
+          conversations={conversations}
+          onNavigate={navigateTo}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={() => {
+            handleLogout();
+            navigateTo('/home');
+          }}
+          onSelectConversation={selectConversationById}
+          onDeleteConversation={deleteConversation}
+          onNewChat={createNewChat}
+        />
+        {serverConfigModalNode}
+      </>
     );
   }
 
@@ -1582,6 +1741,7 @@ function App() {
         onOpenDrafting={() => setShowDraftingModal(true)}
         onOpenCompliance={() => setShowComplianceModal(true)}
         onOpenBenchmark={() => handleRunBenchmark(false)}
+        onOpenServerConfig={() => setShowServerModal(true)}
         onLogout={() => {
           handleLogout();
           navigateTo('/home');
@@ -1604,7 +1764,7 @@ function App() {
 
         {appRoute.page === 'legal-document' ? (
           <LegalDocumentSearchPage
-            apiBaseUrl={API_BASE_URL}
+            apiBaseUrl={apiBaseUrl}
             apiHeaders={API_HEADERS}
             defaultAsOfDate={asOfDate || '2026-11-19'}
             onOpenArticleDetail={openArticleDetail}
@@ -1612,7 +1772,7 @@ function App() {
           />
         ) : appRoute.page === 'judgement' ? (
           <PrecedentSearchPage
-            apiBaseUrl={API_BASE_URL}
+            apiBaseUrl={apiBaseUrl}
             apiHeaders={API_HEADERS}
             defaultAsOfDate={asOfDate || '2026-11-19'}
             onOpenArticleDetail={openArticleDetail}
@@ -1620,7 +1780,7 @@ function App() {
           />
         ) : appRoute.page === 'legal-update' ? (
           <LegalUpdatePage
-            apiBaseUrl={API_BASE_URL}
+            apiBaseUrl={apiBaseUrl}
             apiHeaders={API_HEADERS}
             defaultAsOfDate={asOfDate || '2026-11-19'}
             onNavigate={navigateTo}
@@ -2239,7 +2399,10 @@ function App() {
                         )}
 
                         {activeSymbolic.reasoning?.penalty_calculations?.length > 0 && (
-                          <WhatIfSandbox penaltyCalcs={activeSymbolic.reasoning.penalty_calculations} />
+                          <WhatIfSandbox
+                            penaltyCalcs={activeSymbolic.reasoning.penalty_calculations}
+                            apiBaseUrl={apiBaseUrl}
+                          />
                         )}
 
                         {activeSymbolic.reasoning?.law_paths?.length > 0 && (
@@ -2408,7 +2571,7 @@ function App() {
       <ComplianceReviewModal
         isOpen={showComplianceModal}
         onClose={() => setShowComplianceModal(false)}
-        apiBaseUrl={API_BASE_URL}
+        apiBaseUrl={apiBaseUrl}
         apiHeaders={API_HEADERS}
         userToken={userToken}
         defaultAsOfDate={asOfDate}
@@ -2418,7 +2581,7 @@ function App() {
       <LegalDraftingModal
         isOpen={showDraftingModal}
         onClose={() => setShowDraftingModal(false)}
-        apiBaseUrl={API_BASE_URL}
+        apiBaseUrl={apiBaseUrl}
         apiHeaders={API_HEADERS}
         userToken={userToken}
         defaultAsOfDate={asOfDate}
@@ -2428,7 +2591,7 @@ function App() {
       <ArticleDetailDrawer
         target={articleDetailTarget}
         onClose={() => setArticleDetailTarget(null)}
-        apiBaseUrl={API_BASE_URL}
+        apiBaseUrl={apiBaseUrl}
         apiHeaders={API_HEADERS}
         onNavigateArticle={(docCode, articleNumber) =>
           openArticleDetail({
@@ -2439,6 +2602,7 @@ function App() {
         }
         onAskAboutArticle={askInWorkspaceChat}
       />
+      {serverConfigModalNode}
     </div>
   );
 }

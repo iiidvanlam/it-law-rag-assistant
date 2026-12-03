@@ -10,6 +10,20 @@ backend/__pycache__/
 frontend/node_modules/
 frontend/dist/
 
+# Android / Capacitor build artifacts & machine-local SDK config
+frontend/android/.gradle/
+frontend/android/.idea/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/app/release/
+frontend/android/local.properties
+frontend/android/app/src/main/assets/public/
+frontend/android/capacitor-cordova-android-plugins/
+*.apk
+*.aab
+*.keystore
+*.jks
+
 # Biến môi trường (Bảo mật API Key)
 .env
 backend/.env
