@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { AlertTriangle, CheckCircle2, Loader2, MessageSquare, Send, X } from 'lucide-react';
+import '../Auth/AuthPage.css';
 
 export function ContactInquiryModal({
   isOpen,

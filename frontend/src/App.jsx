@@ -1610,20 +1610,11 @@ function App() {
           apiHeaders={API_HEADERS}
           currentUser={currentUser}
           onNavigate={navigateTo}
-          onOpenBenchmark={() => handleRunBenchmark(false)}
           onOpenServerConfig={() => setShowServerModal(true)}
           onLogout={() => {
             handleLogout();
             navigateTo('/home');
           }}
-        />
-        <BenchmarkModal
-          isOpen={showBenchmarkModal}
-          onClose={() => setShowBenchmarkModal(false)}
-          data={benchmarkData}
-          isLoading={isLoadingBenchmark}
-          error={benchmarkError}
-          onRunBenchmark={handleRunBenchmark}
         />
         {serverConfigModalNode}
       </div>
