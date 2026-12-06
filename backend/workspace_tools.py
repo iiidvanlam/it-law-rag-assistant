@@ -29,7 +29,7 @@ from sqlalchemy import text as sql_text
 from config import COLLECTION_NAME, DATA_DIR, NEO4J_DATABASE
 from legal_knowledge import is_effective_on, parse_as_of
 from legal_parser import DOCUMENT_REGISTRY, REPEALED_15_ARTICLES, normalize_text, related_document_codes
-from legal_rules import DECREE_RULES, INDIVIDUAL, ORGANIZATION, QueryFacts, apply_penalty_rules
+from legal_rules import DECREE_RULES, INDIVIDUAL, ORGANIZATION, QueryFacts, apply_penalty_rules, redact_sensitive_pii
 from precedents import load_precedent_manifest
 
 
@@ -1651,6 +1651,40 @@ def _statutory_cap_note(doc_code: str, article_number: str, subject: str) -> str
     return f"Căn cứ: {cfg.get('cap_basis', doc_code)}"
 
 
+_CONTRACT_HEADING_RE = re.compile(
+    r"(?m)^\s*((?:Điều|Mục|Khoản|Phần|Article|Section)\s+\d+[a-z]?|[0-9]{1,2}\.(?:\d{1,2}\.?)*)\s*[.:–-]?\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+def _segment_contract_clauses(cleaned_text: str) -> list[dict[str, str]]:
+    """Tầng 1 (Clause Segmentation): Tách hợp đồng / chính sách thành từng điều khoản có định danh."""
+    matches = list(_CONTRACT_HEADING_RE.finditer(cleaned_text))
+    clauses: list[dict[str, str]] = []
+    if matches:
+        for idx, m in enumerate(matches):
+            start = m.start()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cleaned_text)
+            block = cleaned_text[start:end].strip()
+            if len(block) < 12:
+                continue
+            ref_label = " ".join(m.group(1).split()).rstrip(".:")
+            clauses.append({
+                "clause_ref": ref_label,
+                "text": block,
+                "norm_text": _strip_accents_lower(block),
+            })
+    if not clauses:
+        paragraphs = [p.strip() for p in re.split(r"\n{2,}|\n(?=\S)", cleaned_text) if len(p.strip()) >= 12]
+        for idx, para in enumerate(paragraphs[:40], start=1):
+            clauses.append({
+                "clause_ref": f"Đoạn {idx}",
+                "text": para,
+                "norm_text": _strip_accents_lower(para),
+            })
+    return clauses
+
+
 def review_it_compliance_document(
     document_text: str,
     doc_type: str = "PRIVACY_POLICY",
@@ -1661,15 +1695,20 @@ def review_it_compliance_document(
     llm: Any = None,
     use_llm: bool = False,
 ) -> dict[str, Any]:
-    """Rà soát tuân thủ văn bản CNTT dựa trên bộ quy tắc Symbolic tất định."""
+    """Rà soát tuân thủ văn bản CNTT 3 tầng: Bóc tách điều khoản + Ẩn danh PII -> Đối soát luật định -> Sinh Redline."""
     cleaned_text = normalize_text(document_text)
     if len(cleaned_text) < 15:
         raise ValueError("Nội dung tài liệu quá ngắn để rà soát (cần tối thiểu 15 ký tự).")
+
+    pii_guard = redact_sensitive_pii(cleaned_text)
+    redacted_text = pii_guard["redacted_text"]
+    pii_protection = {k: v for k, v in pii_guard.items() if k != "redacted_text"}
 
     eval_date = parse_as_of(as_of)
     use_2026 = eval_date >= date(2026, 7, 1)
     norm_subject = ORGANIZATION if str(subject).upper() == ORGANIZATION else INDIVIDUAL
     norm_text = _strip_accents_lower(cleaned_text)
+    segmented_clauses = _segment_contract_clauses(redacted_text)
     facts = QueryFacts(
         subjects=[norm_subject],
         subject_detected=True,
@@ -1679,6 +1718,7 @@ def review_it_compliance_document(
     )
 
     findings: list[dict[str, Any]] = []
+    redline_md_sections: list[str] = []
     score_sum = 0
     for rule in _IT_COMPLIANCE_RULES:
         present_hits = [kw for kw in rule.present_keywords if kw in norm_text]
@@ -1693,6 +1733,25 @@ def review_it_compliance_document(
             status = "MISSING"
             points = 0
         score_sum += points
+
+        # Tầng 2: Định vị điều khoản khớp trong tài liệu người dùng tải lên
+        matched_clause_ref: str | None = None
+        matched_excerpt: str | None = None
+        if present_hits or partial_hits:
+            best_score = 0
+            best_clause = None
+            all_signals = tuple(present_hits) + tuple(partial_hits)
+            for cl in segmented_clauses:
+                c_score = sum(2 for kw in present_hits if kw in cl["norm_text"]) + sum(
+                    1 for kw in partial_hits if kw in cl["norm_text"]
+                )
+                if c_score > best_score and any(sig in cl["norm_text"] for sig in all_signals):
+                    best_score = c_score
+                    best_clause = cl
+            if best_clause is not None:
+                matched_clause_ref = best_clause["clause_ref"]
+                raw_ex = " ".join(best_clause["text"].split())
+                matched_excerpt = raw_ex[:220] + ("..." if len(raw_ex) > 220 else "")
 
         target_doc = rule.doc_code_from_july2026 if use_2026 else rule.doc_code_before_july2026
         target_art = rule.article_from_july2026 if use_2026 else rule.article_before_july2026
@@ -1710,6 +1769,34 @@ def review_it_compliance_document(
                 calculated_penalty = r0
                 penalty_summary = f"{r0['display']} ({target_doc} Điều {target_art} — {r0['formula']})"
 
+        # Tầng 3: Sinh đề xuất chỉnh sửa Redline có cấu trúc
+        redline_info: dict[str, Any] | None = None
+        if status == "PARTIAL":
+            redline_info = {
+                "action": "AMEND_CLAUSE",
+                "action_label": "Sửa đổi, bổ sung điều khoản hiện có",
+                "target_location": matched_clause_ref or "Điều khoản liên quan",
+                "current_excerpt": matched_excerpt,
+                "proposed_clause": rule.recommended_clause,
+            }
+            redline_md_sections.append(
+                f"### [{rule.rule_id}] {rule.title} — Sửa đổi tại {redline_info['target_location']}\n"
+                + (f"- **Hiện tại:** {matched_excerpt}\n" if matched_excerpt else "")
+                + f"- **Đề xuất thay thế/bổ sung:** {rule.recommended_clause}\n"
+            )
+        elif status == "MISSING":
+            redline_info = {
+                "action": "INSERT_CLAUSE",
+                "action_label": "Chèn điều khoản mới bắt buộc",
+                "target_location": "Bổ sung điều khoản mới vào văn bản",
+                "current_excerpt": None,
+                "proposed_clause": rule.recommended_clause,
+            }
+            redline_md_sections.append(
+                f"### [{rule.rule_id}] {rule.title} — Chèn điều khoản mới\n"
+                f"- **Đề xuất bổ sung:** {rule.recommended_clause}\n"
+            )
+
         findings.append({
             "rule_id": rule.rule_id,
             "title": rule.title,
@@ -1717,8 +1804,11 @@ def review_it_compliance_document(
             "legal_basis": rule.legal_basis,
             "referenced_statute": f"{target_doc} Điều {target_art}",
             "matched_signals": present_hits or partial_hits,
+            "matched_clause_ref": matched_clause_ref,
+            "matched_excerpt": matched_excerpt,
             "risk_detail": "Đạt yêu cầu cơ bản trong văn bản." if status == "PASS" else rule.risk_if_missing,
             "recommended_clause": rule.recommended_clause if status != "PASS" else None,
+            "redline": redline_info,
             "penalty_reference": penalty_summary,
             "calculated_penalty": calculated_penalty,
         })
@@ -1739,6 +1829,8 @@ def review_it_compliance_document(
         f"Điểm tuân thủ pháp luật CNTT & An ninh mạng ({doc_type}): {compliance_score}/100 (Mức rủi ro: {risk_level}).",
         f"Tổng hợp 8 tiêu chí tất định theo mốc hiệu lực {eval_date.isoformat()}: {passed_count} đạt, {partial_count} cần bổ sung chi tiết, {missing_count} thiếu quy định.",
     ]
+    if pii_protection["redacted_count"] > 0:
+        summary_lines.append(pii_protection["summary"])
 
     llm_notes = None
     if use_llm and llm is not None:
@@ -1749,6 +1841,7 @@ def review_it_compliance_document(
                 "viết tối đa 3 câu nhận xét tổng quan ngắn gọn, KHÔNG tự bịa mức phạt tiền hay số Điều mới:\n"
                 f"- Loại tài liệu: {doc_type}, Điểm tuân thủ: {compliance_score}/100 ({risk_level})\n"
                 f"- Các mục cần bổ sung: {', '.join(missing_titles) if missing_titles else 'Không có'}\n"
+                f"- Trích lược tài liệu (đã ẩn danh PII): {redacted_text[:1200]}\n"
             )
             res = llm.invoke(prompt)
             content = getattr(res, "content", str(res)).strip()
@@ -1756,6 +1849,13 @@ def review_it_compliance_document(
                 llm_notes = content
         except Exception:
             llm_notes = None
+
+    redline_patch_markdown = (
+        f"# Bản vá điều khoản đề xuất (Redline — {doc_type}, mốc {eval_date.isoformat()})\n\n"
+        + "\n".join(redline_md_sections)
+        if redline_md_sections
+        else ""
+    )
 
     return {
         "doc_type": doc_type,
@@ -1766,6 +1866,9 @@ def review_it_compliance_document(
         "counts": {"pass": passed_count, "partial": partial_count, "missing": missing_count},
         "summary": " ".join(summary_lines),
         "llm_advisory": llm_notes,
+        "pii_protection": pii_protection,
+        "clause_count": len(segmented_clauses),
+        "redline_patch_markdown": redline_patch_markdown,
         "findings": findings,
     }
 
@@ -2001,15 +2104,15 @@ def _infer_doc_type_label(doc_code: str, doc_type: str) -> tuple[str, str]:
 
 def _infer_it_domain(doc_code: str, title: str) -> str:
     combined = _strip_accents_lower(f"{doc_code} {title}")
-    if any(k in combined for k in ("du lieu ca nhan", "13/2023", "91/2025", "356/2025", "330/2026")):
+    if any(k in combined for k in ("du lieu ca nhan", "13/2023", "91/2025", "356/2025", "330/2026", "can cuoc", "26/2023")):
         return "Bảo vệ dữ liệu cá nhân"
-    if any(k in combined for k in ("giao dich dien tu", "20/2023", "23/2025", "thuong mai dien tu", "52/2013")):
+    if any(k in combined for k in ("giao dich dien tu", "20/2023", "23/2025", "thuong mai dien tu", "52/2013", "122/2025", "248/2026")):
         return "Giao dịch điện tử"
-    if any(k in combined for k in ("an ninh mang", "an toan thong tin", "24/2018", "86/2015", "85/2016", "hinh su", "100/2015")):
+    if any(k in combined for k in ("an ninh mang", "an toan thong tin", "24/2018", "116/2025", "86/2015", "85/2016", "bi mat nha nuoc", "117/2025", "hinh su", "100/2015")):
         return "An ninh mạng & Hình sự"
-    if any(k in combined for k in ("vien thong", "tan so", "24/2023", "163/2024", "42/2009", "07/2022")):
+    if any(k in combined for k in ("vien thong", "tan so", "buu chinh", "24/2023", "163/2024", "42/2009", "49/2010", "07/2022", "131/2025")):
         return "Viễn thông & Tần số"
-    if any(k in combined for k in ("xu phat", "15/2020", "174/2026", "14/2022", "211/2025", "147/2024")):
+    if any(k in combined for k in ("xu phat", "xu ly vi pham hanh chinh", "15/2012", "15/2020", "174/2026", "14/2022", "211/2025", "147/2024", "quang cao", "75/2025", "bao chi", "126/2025")):
         return "Xử phạt & Mạng xã hội"
     return "Công nghệ thông tin & Chuyển đổi số"
 

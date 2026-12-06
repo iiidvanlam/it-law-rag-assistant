@@ -25,6 +25,8 @@ const RULE_LABELS_VI = {
   ARTICLE_NOT_FOUND_IN_DOC_GUARDRAIL: 'Chốt chặn điều khoản không tồn tại trong văn bản',
   INVALID_EVIDENCE_GUARDRAIL: 'Kiểm duyệt bằng chứng đầu vào',
   ZERO_EVIDENCE_GUARDRAIL: 'Thông báo tra cứu dữ liệu pháp luật',
+  PII_PRIVACY_GUARD_91_2025: 'Bảo vệ & ẩn danh dữ liệu cá nhân (Luật 91/2025/QH15)',
+  CRAG_MULTI_ACTION_DECOMPOSITION: 'Phân rã tình huống đa hành vi (Corrective RAG)',
 };
 
 export function parseStatuteTarget(src) {
@@ -342,4 +344,31 @@ export function formatApiErrorMessage(err, fallbackMsg = 'Đã xảy ra lỗi kh
   }
   if (typeof err?.message === 'string' && err.message.trim()) return err.message.trim();
   return fallbackMsg;
+}
+
+export function getSpeechRecognitionConstructor(win = globalThis.window) {
+  if (!win || typeof win !== 'object') return null;
+  const ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+  return typeof ctor === 'function' ? ctor : null;
+}
+
+export function formatSpeechErrorMessage(errorCode = '') {
+  const code = String(errorCode || '').trim().toLowerCase();
+  if (code === 'aborted') return '';
+  if (code === 'unsupported') {
+    return 'Thiết bị hoặc trình duyệt hiện tại chưa hỗ trợ nhập liệu giọng nói. Bạn vui lòng nhập câu hỏi bằng bàn phím.';
+  }
+  if (code === 'not-allowed' || code === 'service-not-allowed') {
+    return 'Chưa cấp quyền micro hoặc môi trường thiết bị chặn thu âm giọng nói.';
+  }
+  if (code === 'audio-capture') {
+    return 'Không tìm thấy thiết bị micro hoạt động. Vui lòng kiểm tra micro của bạn.';
+  }
+  if (code === 'no-speech') {
+    return 'Chưa nhận diện được giọng nói. Hãy thử nói rõ hơn gần micro.';
+  }
+  if (code === 'network') {
+    return 'Lỗi kết nối mạng khi nhận diện giọng nói. Vui lòng thử lại.';
+  }
+  return 'Không thể thu âm giọng nói lúc này. Vui lòng nhập câu hỏi bằng bàn phím.';
 }

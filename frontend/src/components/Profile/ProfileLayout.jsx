@@ -455,18 +455,18 @@ export function ProfileLayout({
           <section className="lx-prof-content-card" aria-labelledby="lx-prof-panel-title">
             <header className="lx-prof-panel-head">
               <h1 id="lx-prof-panel-title">{tabHeadingMap[activeTab] || 'Hồ sơ cá nhân'}</h1>
-              <p>
-                {activeTab === 'info' &&
-                  'Cập nhật thông tin tài khoản và vai trò chuyên môn được đồng bộ trực tiếp với PostgreSQL.'}
-                {activeTab === 'change-password' &&
-                  (isGoogleWithoutLocalPassword
-                    ? 'Tài khoản của bạn đăng nhập bằng Google. Bạn có thể thiết lập mật khẩu đăng nhập cục bộ ngay tại đây.'
-                    : 'Đổi mật khẩu định kỳ để bảo vệ phiên làm việc và lịch sử tư vấn pháp lý của bạn.')}
-                {activeTab === 'receive-newsletters' &&
-                  'Chọn các nhóm văn bản luật CNTT bạn muốn theo dõi khi có hiệu lực mới hoặc nghị định thay thế.'}
-                {activeTab === 'sessions' &&
-                  'Quản lý các phiên hội thoại pháp lý đã lưu trữ trong cơ sở dữ liệu tài khoản của bạn.'}
-              </p>
+              {activeTab !== 'info' && (
+                <p>
+                  {activeTab === 'change-password' &&
+                    (isGoogleWithoutLocalPassword
+                      ? 'Tài khoản của bạn đăng nhập bằng Google. Bạn có thể thiết lập mật khẩu đăng nhập cục bộ ngay tại đây.'
+                      : 'Đổi mật khẩu định kỳ để bảo vệ phiên làm việc và lịch sử tư vấn pháp lý của bạn.')}
+                  {activeTab === 'receive-newsletters' &&
+                    'Chọn các nhóm văn bản luật CNTT bạn muốn theo dõi khi có hiệu lực mới hoặc nghị định thay thế.'}
+                  {activeTab === 'sessions' &&
+                    'Quản lý các phiên hội thoại pháp lý đã lưu trong tài khoản của bạn.'}
+                </p>
+              )}
             </header>
 
             {activeError && (

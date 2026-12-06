@@ -6,7 +6,6 @@ import re
 import sys
 import time
 from pathlib import Path
-from uuid import NAMESPACE_URL, uuid5
 
 import psycopg2
 from sqlalchemy import create_engine
@@ -235,26 +234,6 @@ def build_chunks_for_document(
     return chunks
 
 
-def build_structured_chunks(
-    core_only: bool = False,
-    skip_sources: set[str] | None = None,
-    only_sources: set[str] | None = None,
-) -> list[Document]:
-    """Hàm tương thích ngược: đọc toàn bộ corpus (trừ các file trong skip_sources) và tạo danh sách chunks."""
-    data_dir = PROJECT_DIR / "data"
-    fingerprints = file_fingerprints(data_dir)
-    fallback_splitter = RecursiveCharacterTextSplitter(chunk_size=1500, chunk_overlap=150)
-    chunks: list[Document] = []
-    for document in load_corpus(
-        data_dir,
-        core_only=core_only,
-        skip_sources=skip_sources,
-        only_sources=only_sources,
-    ):
-        chunks.extend(build_chunks_for_document(document, fingerprints, fallback_splitter))
-    return chunks
-
-
 def sync_existing_pgvector_metadata() -> int:
     """Đồng bộ và chuẩn hóa metadata (doc_code, doc_title, article_id, article_number, article_title)
     cho các bản ghi đã nhúng trong bảng langchain_pg_embedding để kích hoạt cầu nối Neural -> Symbolic."""
@@ -371,100 +350,6 @@ def get_ingested_state(fingerprints: dict[str, str], force: bool = False) -> tup
     }
     pending_sources = set(fingerprints.keys()) - skip_sources
     return skip_sources, pending_sources
-
-
-def finalize_sources(
-    sources: set[str],
-    fingerprints: dict[str, str],
-    replace_doc_code: str | None = None,
-    expected_doc_code: str | None = None,
-    expected_ids_by_source: dict[str, list[str]] | None = None,
-) -> None:
-    """Sau khi thêm vector mới thành công, dọn vector phiên bản cũ và cập nhật manifest."""
-    if not sources:
-        return
-    dsn = _psycopg2_dsn()
-    with psycopg2.connect(dsn) as conn, conn.cursor() as cur:
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS rag_ingest_manifest (
-                collection_name TEXT NOT NULL,
-                source TEXT NOT NULL,
-                sha256 TEXT NOT NULL,
-                ingested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                PRIMARY KEY (collection_name, source)
-            );
-        """)
-        if replace_doc_code and sources:
-            current_sources = sorted(sources)
-            cur.execute(
-                """
-                SELECT DISTINCT e.cmetadata->>'source'
-                FROM langchain_pg_embedding e
-                JOIN langchain_pg_collection c ON e.collection_id = c.uuid
-                WHERE c.name = %s
-                  AND e.cmetadata->>'doc_code' = %s
-                  AND COALESCE(e.cmetadata->>'source', '') <> ALL(%s)
-                """,
-                (COLLECTION_NAME, replace_doc_code, current_sources),
-            )
-            stale_sources = [row[0] for row in cur.fetchall() if row[0]]
-            cur.execute(
-                """
-                DELETE FROM langchain_pg_embedding e
-                USING langchain_pg_collection c
-                WHERE e.collection_id = c.uuid AND c.name = %s
-                  AND e.cmetadata->>'doc_code' = %s
-                  AND COALESCE(e.cmetadata->>'source', '') <> ALL(%s)
-                """,
-                (COLLECTION_NAME, replace_doc_code, current_sources),
-            )
-            if stale_sources:
-                cur.execute(
-                    "DELETE FROM rag_ingest_manifest WHERE collection_name = %s AND source = ANY(%s)",
-                    (COLLECTION_NAME, stale_sources),
-                )
-        for source in sources:
-            digest = fingerprints.get(source)
-            if digest:
-                cur.execute("""
-                    DELETE FROM langchain_pg_embedding e
-                    USING langchain_pg_collection c
-                    WHERE e.collection_id = c.uuid AND c.name = %s
-                      AND e.cmetadata->>'source' = %s
-                      AND COALESCE(e.cmetadata->>'file_sha256', '') <> %s
-                """, (COLLECTION_NAME, source, digest))
-                cur.execute("""
-                    INSERT INTO rag_ingest_manifest (collection_name, source, sha256)
-                    VALUES (%s, %s, %s)
-                    ON CONFLICT (collection_name, source)
-                    DO UPDATE SET sha256 = EXCLUDED.sha256, ingested_at = NOW()
-                """, (COLLECTION_NAME, source, digest))
-
-            if expected_doc_code:
-                expected_ids = (expected_ids_by_source or {}).get(source, [])
-                if expected_ids:
-                    cur.execute(
-                        """
-                        DELETE FROM langchain_pg_embedding e
-                        USING langchain_pg_collection c
-                        WHERE e.collection_id = c.uuid AND c.name = %s
-                          AND e.cmetadata->>'doc_code' = %s
-                          AND e.cmetadata->>'source' = %s
-                          AND COALESCE(e.custom_id, '') <> ALL(%s)
-                        """,
-                        (COLLECTION_NAME, expected_doc_code, source, expected_ids),
-                    )
-                else:
-                    cur.execute(
-                        """
-                        DELETE FROM langchain_pg_embedding e
-                        USING langchain_pg_collection c
-                        WHERE e.collection_id = c.uuid AND c.name = %s
-                          AND e.cmetadata->>'doc_code' = %s
-                          AND e.cmetadata->>'source' = %s
-                        """,
-                        (COLLECTION_NAME, expected_doc_code, source),
-                    )
 
 
 # Hạn mức Free tier của gemini-embedding-001: ~30.000 token/phút và 100 request/phút

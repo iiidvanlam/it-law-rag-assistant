@@ -93,3 +93,46 @@ test('WorkspaceShell.css defines sidebar brand emblem and standalone alert style
   assert.match(errorAlertRule[0], /background:\s*var\(--auth-error-bg,\s*rgba\(/);
   assert.match(errorAlertRule[0], /color:\s*var\(--auth-error-text,\s*#/);
 });
+
+test('removed circled frontend elements do not reappear across App, Sidebar, Profile, and HomePage', () => {
+  const sidebarJsx = fs.readFileSync(
+    path.resolve(__dirname, '..', 'components', 'Workspace', 'WorkspaceSidebar.jsx'),
+    'utf8'
+  );
+  const profileJsx = fs.readFileSync(
+    path.resolve(__dirname, '..', 'components', 'Profile', 'ProfileLayout.jsx'),
+    'utf8'
+  );
+  const combined = [appJsx, sidebarJsx, profileJsx, homePageJsx].join('\n');
+  const forbiddenStrings = [
+    'Kiểm chứng 40 ca',
+    'So sánh A/B',
+    'Văn bản & Dấu vết',
+    'Xuất Phiếu Tư vấn',
+    'Dấu vết Logic',
+    'Áp dụng quy định theo ngày',
+    'Đối chứng A/B',
+    'PGVector Sẵn sàng',
+    '1. PGVector Hybrid',
+    'Cấu hình kết nối máy chủ',
+    'đồng bộ trực tiếp với PostgreSQL',
+    'phục vụ tham khảo chuyên môn',
+  ];
+  for (const label of forbiddenStrings) {
+    assert.equal(
+      combined.includes(label),
+      false,
+      `Expected removed UI string "${label}" to be absent`
+    );
+  }
+});
+
+test('frontend has no Capacitor or Android mobile app dependencies, scripts, or project folder', () => {
+  const pkgPath = path.resolve(__dirname, '..', '..', 'package.json');
+  const pkgRaw = fs.readFileSync(pkgPath, 'utf8');
+  assert.doesNotMatch(pkgRaw, /@capacitor\//);
+  assert.doesNotMatch(pkgRaw, /"android:/);
+  assert.doesNotMatch(pkgRaw, /"cap:/);
+  assert.equal(fs.existsSync(path.resolve(__dirname, '..', '..', 'android')), false);
+  assert.equal(fs.existsSync(path.resolve(__dirname, '..', '..', 'capacitor.config.json')), false);
+});

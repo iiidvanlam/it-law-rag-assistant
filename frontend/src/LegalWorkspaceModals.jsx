@@ -28,10 +28,6 @@ import {
   safeCopyToClipboard,
   extractBase64FromDataUrl,
 } from './utils/legalHelpers';
-import {
-  downloadHtmlFallback,
-  isCapacitorNative,
-} from './utils/mobileRuntime';
 export { UserAvatar } from './components/Common/UserAvatar';
 
 function useModalFocusManagement(isOpen, focusTargetRef) {
@@ -308,6 +304,11 @@ export function ComplianceReviewModal({
                   <span className="count-pill pass">Đạt: {report.counts?.pass ?? 0}</span>
                   <span className="count-pill partial">Bổ sung: {report.counts?.partial ?? 0}</span>
                   <span className="count-pill missing">Thiếu: {report.counts?.missing ?? 0}</span>
+                  {report.pii_protection?.redacted_count > 0 && (
+                    <span className="count-pill pass">
+                      Đã ẩn danh PII: {report.pii_protection.redacted_count}
+                    </span>
+                  )}
                 </div>
                 <p>{report.summary}</p>
                 {report.llm_advisory && <p className="llm-note">{report.llm_advisory}</p>}
@@ -346,8 +347,16 @@ export function ComplianceReviewModal({
                     <strong>{item.title}</strong>
                     <span className="finding-statute">{item.referenced_statute}</span>
                   </div>
-                  <div className="finding-basis">Căn cứ: {item.legal_basis}</div>
+                  <div className="finding-basis">
+                    Căn cứ: {item.legal_basis}
+                    {item.matched_clause_ref ? ` • Vị trí khớp: ${item.matched_clause_ref}` : ''}
+                  </div>
                   <p className="finding-detail">{item.risk_detail}</p>
+                  {item.redline?.current_excerpt && (
+                    <div className="finding-basis">
+                      <b>Đoạn hiện tại ({item.redline.target_location}):</b> &ldquo;{item.redline.current_excerpt}&rdquo;
+                    </div>
+                  )}
                   {item.penalty_reference && (
                     <div className="finding-penalty">
                       <b>Chế tài tham chiếu:</b> {item.penalty_reference}
@@ -356,7 +365,7 @@ export function ComplianceReviewModal({
                   {item.recommended_clause && (
                     <div className="finding-suggestion">
                       <div className="suggestion-head">
-                        <span>Điều khoản đề xuất bổ sung:</span>
+                        <span>{item.redline?.action_label || 'Điều khoản đề xuất bổ sung'}:</span>
                         <button
                           type="button"
                           onClick={() => handleCopyClause(item.rule_id, item.recommended_clause)}
@@ -505,12 +514,10 @@ export function LegalDraftingModal({
     )}</title><style>body{font-family:'Times New Roman',serif;max-width:780px;margin:36px auto;line-height:1.6;white-space:pre-wrap;}</style></head><body>${escapeHtml(
       editableMarkdown
     )}<script>window.print();</script></body></html>`;
-    const win = isCapacitorNative() ? null : window.open('', '_blank', 'width=860,height=760');
+    const win = window.open('', '_blank', 'width=860,height=760');
     if (win) {
       win.document.write(htmlDoc);
       win.document.close();
-    } else {
-      downloadHtmlFallback(`${templateType.toLowerCase()}_ban_thao_lexit.html`, htmlDoc);
     }
   };
 

@@ -10,6 +10,11 @@ Hệ thống tư vấn pháp luật chuyên sâu về **Công nghệ thông tin,
 3. **Động cơ Suy luận Luật tất định (Deterministic Rule Engine):** Tính toán chính xác tuyệt đối khung tiền phạt (nguyên tắc x2 với tổ chức, 1/2 với cá nhân theo Điều 4 NĐ 15/2020), trần phạt độ tuổi vị thành niên theo Điều 5, Điều 22 và Điều 134 Luật XLVPHC (14–16 tuổi chỉ cảnh cáo, 16–18 tuổi tối đa 1/2 mức phạt người thành niên), ngoại lệ người chơi game (Điều 106), và quy tắc chuyển hóa hình sự (Điều 285, 286, 287, 288, 289, 290 Bộ luật Hình sự 2015).
 4. **Thị giác Máy tính & OCR Bằng chứng (Computer Vision / Evidence OCR):** Bóc tách và kiểm duyệt ảnh chụp màn hình vi phạm mạng xã hội, tin nhắn lừa đảo, hợp đồng điện tử (`.png`, `.jpg`, `.webp`, `.pdf`, `.docx`, `.txt`) bằng Tesseract OCR và PyMuPDF.
 5. **Giao diện Giải trình Trực quan 3D (Explainable AI - XAI):** Trực quan hóa tương tác mạng lưới đồ thị tri thức bằng Engine 3D Canvas tương tác thuần (`KnowledgeGraph3D` chạy trực tiếp trên React 19, không phụ thuộc thư viện đồ họa bên ngoài) và hiển thị chi tiết từng bước suy luận logic (*Symbolic Proof Trace*).
+6. **Agentic Legal AI & MCP Native (`backend/mcp_server.py`):**
+   - **PII Privacy Guard (Luật 91/2025/QH15):** Tự động ẩn danh SĐT, CCCD/CMND, Email, STK trước khi gọi LLM ngoại vi mà vẫn bảo toàn tiền phạt và số hiệu luật.
+   - **CRAG Multi-Action Decomposition:** Tự động tách câu hỏi tình huống nhiều hành vi (`vừa ... vừa ...`, `đồng thời`, `;`) và hợp nhất căn cứ pháp lý không trùng lặp.
+   - **Contract Redlining 3 tầng (`/compliance/review`):** Bóc tách điều khoản, đối soát luật định và sinh đề xuất sửa đổi (`AMEND_CLAUSE` / `INSERT_CLAUSE`) kèm bản vá Markdown.
+   - **MCP Server JSON-RPC 2.0 & Agentic API:** Kết nối trực tiếp với Claude Desktop / Cursor / LangGraph qua `python backend/mcp_server.py` (6 công cụ pháp lý) hoặc khám phá schema qua `GET /agent/tools` và `POST /agent/pii-redact`.
 
 ---
 
@@ -64,12 +69,12 @@ Hệ thống được nạp và phân tích cú pháp tự động (`backend/leg
 2. **Nghị định 330/2026/NĐ-CP** (hiệu lực từ 19/08/2026) về xử phạt vi phạm hành chính trong lĩnh vực an ninh mạng và bảo vệ dữ liệu cá nhân.
 3. **Nghị định 15/2020/NĐ-CP** (Văn bản hợp nhất 08/VBHN-BTTTT 2022 và bản sửa đổi 211/2025/NĐ-CP) phục vụ tra cứu quy định lịch sử và các vụ việc xảy ra trước ngày 01/07/2026.
 4. **Luật An ninh mạng 2025** (`116/2025/QH15`, hiệu lực từ 01/07/2026) và bản lịch sử 2018 (`24/2018/QH14`).
-5. **Luật Công nghệ thông tin 2006** (`67/2006/QH11`).
-6. **Luật Giao dịch điện tử 2023** (`20/2023/QH15`).
-7. **Luật Viễn thông 2023** (`24/2023/QH15`).
-8. **Luật Dữ liệu 2024** (`60/2024/QH15`) & **Nghị định 13/2023/NĐ-CP** về Bảo vệ dữ liệu cá nhân.
-9. **Bộ luật Hình sự 2015 (sửa đổi, bổ sung 2017)** (các Điều 285, 286, 287, 288, 289, 290 về tội phạm công nghệ cao).
-10. **Luật Xử lý vi phạm hành chính 2012 (sửa đổi 2020)** (Điều 5 về độ tuổi chịu trách nhiệm hành chính, Điều 22 về cảnh cáo người 14-16 tuổi, Điều 134 về nguyên tắc và mức phạt tiền người chưa thành niên 16-18 tuổi).
+5. **Luật Chuyển đổi số 2025** (`148/2025/QH15`, hiệu lực từ 01/07/2026, thay thế **Luật Công nghệ thông tin 2006** `67/2006/QH11`) & **Nghị định 224/2026/NĐ-CP** hướng dẫn thi hành.
+6. **Luật Công nghiệp công nghệ số 2025** (`71/2025/QH15`), **Luật Trí tuệ nhân tạo 2025** (`134/2025/QH15`), **Luật Công nghệ cao 2025** (`133/2025/QH15`), **Luật Chuyển giao công nghệ** (`07/2017/QH14` & sửa đổi `115/2025/QH15`).
+7. **Luật Giao dịch điện tử 2023** (`20/2023/QH15`), **Luật Thương mại điện tử 2025** (`122/2025/QH15`), **Luật Viễn thông 2023** (`24/2023/QH15`), **Luật Bưu chính 2010** (`49/2010/QH12`).
+8. **Luật Dữ liệu 2024** (`60/2024/QH15`), **Luật Bảo vệ dữ liệu cá nhân 2025** (`91/2025/QH15`), **Luật Căn cước 2023** (`26/2023/QH15`), **Nghị định 13/2023/NĐ-CP** & **Nghị định 356/2025/NĐ-CP**.
+9. **Luật SHTT sửa đổi 2022 & 2025** (`07/2022/QH15`, `131/2025/QH15`), **Luật Quảng cáo sửa đổi 2025** (`75/2025/QH15`), **Luật Báo chí 2025** (`126/2025/QH15`), **Luật Bảo vệ bí mật nhà nước 2025** (`117/2025/QH15`), **Luật Tiếp cận thông tin 2026** (`01/2026/QH16`).
+10. **Bộ luật Hình sự 2015 (sửa đổi, bổ sung 2017)** (các Điều 285, 286, 287, 288, 289, 290 về tội phạm công nghệ cao) & **Luật Xử lý vi phạm hành chính 2012 (VBHN `90/VBHN-VPQH` năm 2026)** (Điều 5, Điều 6, Điều 22, Điều 134).
 
 ---
 
@@ -152,6 +157,12 @@ npm ci
 npm run dev
 ```
 Mở trình duyệt truy cập: **http://localhost:5173**
+
+**Tùy chọn - Kết nối MCP Server cho AI Agent (Claude Desktop / Cursor / Antigravity):**
+```powershell
+.\.venv\Scripts\python.exe backend/mcp_server.py
+```
+Hoặc tra cứu danh mục 6 công cụ chuẩn MCP & OpenAI/Gemini Function Calling tại `GET http://127.0.0.1:8000/agent/tools`.
 
 ---
 

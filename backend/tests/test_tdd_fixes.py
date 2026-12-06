@@ -355,6 +355,8 @@ class FastApiHardeningTests(unittest.TestCase):
             "/compliance/review",
             "/drafting/templates",
             "/drafting/generate",
+            "/agent/tools",
+            "/agent/pii-redact",
         }
         route_models = {
             getattr(r, "path", None): getattr(r, "response_model", None)
@@ -363,10 +365,6 @@ class FastApiHardeningTests(unittest.TestCase):
         }
         missing = sorted(p for p in expected_paths if route_models.get(p) is None)
         self.assertEqual(missing, [], f"Endpoints missing response_model: {missing}")
-
-    def test_cors_allows_capacitor_android_origins(self) -> None:
-        for origin in ("http://localhost", "https://localhost", "capacitor://localhost"):
-            self.assertIn(origin, main._ALLOWED_ORIGINS)
 
     def test_legal_draft_response_aligns_llm_refined_field(self) -> None:
         self.assertIn("llm_refined", main.LegalDraftResponse.model_fields)

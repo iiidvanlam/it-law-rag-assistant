@@ -1,16 +1,13 @@
 import React, { Suspense, lazy, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import axios from 'axios';
-import { App as CapacitorApp } from '@capacitor/app';
-import { StatusBar, Style } from '@capacitor/status-bar';
 import {
-  Send, Loader2, Scale, ToggleLeft, ToggleRight,
-  ShieldCheck, Cpu, GitBranch, CheckCircle2,
-  ChevronLeft, ChevronRight, Info,
+  Send, Loader2, Scale,
+  ChevronRight,
   BookOpen, X,
   PanelLeftOpen, Maximize2, Minimize2,
   Copy, Check,
-  Layers, Paperclip, FileText,
-  BarChart3, Sliders, Mic, MicOff, Volume2, VolumeX, Eye,
+  Paperclip,
+  Mic, MicOff, Volume2, VolumeX, Eye,
 } from 'lucide-react';
 import './App.css';
 import './components/Workspace/WorkspaceShell.css';
@@ -28,27 +25,16 @@ import {
   sanitizeNextPath,
 } from './utils/appRouter';
 import {
-  downloadHtmlFallback,
-  formatSpeechErrorMessage,
-  getSpeechRecognitionConstructor,
-  isCapacitorNative,
-  persistApiBaseUrl,
-  resetPersistedApiBaseUrl,
-  resolveInitialApiBaseUrl,
-} from './utils/mobileRuntime';
-import {
   parseStatuteTarget,
-  formatRuleBadge,
   cleanLegalMarkdown,
-  escapeHtml,
   safeCopyToClipboard,
-  buildLocalFallbackSimulation,
   buildSymbolicState,
   resolveArticleDrawerAsOf,
   canSubmitMessage,
   buildChatSubmissionPayload,
   extractBase64FromDataUrl,
-  formatApiErrorMessage,
+  formatSpeechErrorMessage,
+  getSpeechRecognitionConstructor,
 } from './utils/legalHelpers';
 
 const HomePage = lazy(() =>
@@ -76,9 +62,6 @@ const PrecedentSearchPage = lazy(() =>
 const LegalUpdatePage = lazy(() =>
   import('./components/Workspace/LegalUpdatePage').then((m) => ({ default: m.LegalUpdatePage }))
 );
-const BenchmarkModal = lazy(() =>
-  import('./components/Workspace/BenchmarkModal').then((m) => ({ default: m.BenchmarkModal }))
-);
 const ComplianceReviewModal = lazy(() =>
   import('./LegalWorkspaceModals').then((m) => ({ default: m.ComplianceReviewModal }))
 );
@@ -87,9 +70,6 @@ const LegalDraftingModal = lazy(() =>
 );
 const ArticleDetailDrawer = lazy(() =>
   import('./LegalWorkspaceModals').then((m) => ({ default: m.ArticleDetailDrawer }))
-);
-const ServerConfigModal = lazy(() =>
-  import('./components/Mobile/ServerConfigModal').then((m) => ({ default: m.ServerConfigModal }))
 );
 
 function ShellSuspenseFallback({ light = false }) {
@@ -115,8 +95,7 @@ function ShellSuspenseFallback({ light = false }) {
   );
 }
 
-const ENV_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const MOBILE_ENV_API_BASE_URL = import.meta.env.VITE_MOBILE_API_BASE_URL || '';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const API_HEADERS = import.meta.env.VITE_LAW_API_KEY
   ? { 'X-API-Key': import.meta.env.VITE_LAW_API_KEY }
   : {};
@@ -170,250 +149,6 @@ const SAMPLE_QUESTIONS = [
 ];
 
 // ============================================================================
-// VŨ KHÍ 3: BẢNG ĐIỀU KHIỂN MÔ PHỎNG TÌNH HUỐNG PHÁP LÝ (INTERACTIVE WHAT-IF SANDBOX)
-// ============================================================================
-const SUPPORTED_SANDBOX_DECREES = new Set(['15/2020/NĐ-CP', '174/2026/NĐ-CP', '330/2026/NĐ-CP']);
-
-function WhatIfSandbox({ penaltyCalcs = [], apiBaseUrl }) {
-  const [simSubject, setSimSubject] = useState('INDIVIDUAL'); // 'ORGANIZATION' | 'INDIVIDUAL'
-  const [simAgeGroup, setSimAgeGroup] = useState('ADULT');    // 'ADULT' | '16_18' | '14_16' | 'UNDER_14'
-  const [simulation, setSimulation] = useState(null);
-
-  const primary = penaltyCalcs[0];
-  const isSupported = Boolean(
-    primary?.action_id &&
-    primary?.rule_supported &&
-    (!primary.doc_code || SUPPORTED_SANDBOX_DECREES.has(primary.doc_code))
-  );
-  const selectedAge = { ADULT: 18, '16_18': 17, '14_16': 15, UNDER_14: 13 }[simAgeGroup];
-  const simulationKey = `${primary?.action_id || ''}:${simSubject}:${selectedAge}`;
-
-  useEffect(() => {
-    if (!isSupported) return undefined;
-    let cancelled = false;
-    axios.post(
-      `${apiBaseUrl}/penalty/simulate`,
-      { action_id: primary.action_id, subject: simSubject, age: selectedAge },
-      { headers: API_HEADERS },
-    ).then((response) => {
-      if (!cancelled) setSimulation({ key: simulationKey, data: response.data });
-    }).catch(() => {
-      if (!cancelled) {
-        setSimulation({
-          key: simulationKey,
-          data: buildLocalFallbackSimulation(primary, simSubject, simAgeGroup),
-        });
-      }
-    });
-    return () => { cancelled = true; };
-  }, [apiBaseUrl, isSupported, primary, selectedAge, simAgeGroup, simSubject, simulationKey]);
-
-  if (!isSupported) return null;
-  const currentSimulation = simulation?.key === simulationKey ? simulation.data : null;
-  const isSimulationLoading = !currentSimulation;
-
-  return (
-    <div className="card-box sandbox-box">
-      <div className="card-box-title">
-        <Sliders size={14} className="icon-purple" aria-hidden="true" />
-        <span>Mô phỏng Tình huống Pháp lý (Symbolic What-If Sandbox)</span>
-      </div>
-      <p className="sandbox-sub">
-        Mỗi thay đổi được tính lại bằng quy tắc phía máy chủ và dữ liệu mức phạt trong đồ thị.
-      </p>
-
-      <div className="sandbox-controls">
-        <div className="sandbox-row">
-          <span className="sandbox-label">1. Chủ thể vi phạm:</span>
-          <div className="sandbox-pills" role="group" aria-label="Chọn chủ thể vi phạm">
-            <button
-              type="button"
-              className={`sandbox-pill ${simSubject === 'ORGANIZATION' ? 'active' : ''}`}
-              aria-pressed={simSubject === 'ORGANIZATION'}
-              onClick={() => setSimSubject('ORGANIZATION')}
-            >
-              🏢 Tổ chức
-            </button>
-            <button
-              type="button"
-              className={`sandbox-pill ${simSubject === 'INDIVIDUAL' ? 'active' : ''}`}
-              aria-pressed={simSubject === 'INDIVIDUAL'}
-              onClick={() => setSimSubject('INDIVIDUAL')}
-            >
-              👤 Cá nhân
-            </button>
-          </div>
-        </div>
-
-        {simSubject === 'INDIVIDUAL' && (
-          <div className="sandbox-row">
-            <span className="sandbox-label">2. Độ tuổi chủ thể:</span>
-            <div className="sandbox-pills" role="group" aria-label="Chọn độ tuổi chủ thể">
-              {[
-                { id: 'ADULT', label: '≥ 18 tuổi' },
-                { id: '16_18', label: '16 – <18 tuổi' },
-                { id: '14_16', label: '14 – <16 tuổi' },
-                { id: 'UNDER_14', label: '< 14 tuổi' },
-              ].map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  className={`sandbox-pill ${simAgeGroup === g.id ? 'active' : ''}`}
-                  aria-pressed={simAgeGroup === g.id}
-                  onClick={() => setSimAgeGroup(g.id)}
-                >
-                  {g.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-      </div>
-
-      <div className="sandbox-output" aria-live="polite">
-        {isSimulationLoading ? (
-          <div className="skeleton-lines" role="status" aria-busy="true" aria-label="Đang tính toán mô phỏng">
-            <div className="skeleton-bar w-75" />
-            <div className="skeleton-bar w-55" />
-          </div>
-        ) : currentSimulation ? (
-          <>
-            <div className="sandbox-result-main">{currentSimulation.display}</div>
-            <div className="sandbox-result-meta">
-              <span><b>Công thức:</b> {currentSimulation.formula}</span>
-              <span><b>Căn cứ:</b> {currentSimulation.basis}</span>
-              {currentSimulation.effective_to && <span><b>Hiệu lực đến:</b> {currentSimulation.effective_to}</span>}
-            </div>
-          </>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// VŨ KHÍ 4: XUẤT PHIẾU TƯ VẤN PHÁP LÝ / ĐƠN TRÌNH BÁO AN NINH MẠNG (PRINT/PDF)
-// ============================================================================
-function exportLegalAdvisoryReport(questionText, botMsg) {
-  const sym = botMsg?.symbolicData;
-  const calcs = sym?.reasoning?.penalty_calculations || [];
-  const sources = sym?.sources || [];
-  const nowStr = new Date().toLocaleString('vi-VN');
-
-  const calcRowsHtml = calcs
-    .map(
-      (c) => `
-      <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:10px;background:#f8fafc;">
-        <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">Hành vi: ${escapeHtml(c.action)}</div>
-        <div style="font-size:12px;color:#2563eb;font-weight:600;margin-bottom:8px;">Căn cứ: ${escapeHtml(c.clause)}, ${escapeHtml(c.article)}</div>
-        ${(c.calculations || [])
-          .map(
-            (r) =>
-              `<div style="font-size:13px;margin:3px 0;">• <b>${escapeHtml(r.subject_label)}:</b> <span style="color:#dc2626;font-weight:700;">${escapeHtml(r.display)}</span> <i>(${escapeHtml(r.formula)})</i></div>`
-          )
-          .join('')}
-        ${
-          c.sanctions?.length
-            ? `<div style="font-size:12.5px;margin-top:6px;color:#475569;"><b>Biện pháp khắc phục hậu quả:</b> ${escapeHtml(c.sanctions.join('; '))}</div>`
-            : ''
-        }
-        ${
-          c.criminal_escalations?.length
-            ? `<div style="font-size:12.5px;margin-top:6px;color:#991b1b;background:#fef2f2;padding:6px 8px;border-radius:6px;"><b>⚖️ Cảnh báo Chuyển hóa Hình sự (Multi-Hop):</b> ${c.criminal_escalations
-                .map((ce) => `${escapeHtml(ce.title)} — ${escapeHtml(ce.penalty)}`)
-                .join(' | ')}</div>`
-            : ''
-        }
-      </div>`
-    )
-    .join('');
-
-  const sourcesHtml = sources
-    .map((s) => {
-      const pageStr = s.page != null ? ` (Trang ${escapeHtml(s.page)})` : '';
-      const safeUrl = s.source_url && /^https?:\/\//i.test(s.source_url) ? s.source_url : null;
-      const linkHtml = safeUrl
-        ? ` — <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;">Xem văn bản gốc</a>`
-        : '';
-      return `<li style="margin-bottom:6px;"><b>${escapeHtml(s.title)}</b> — ${escapeHtml(s.article)}${pageStr}: <i>"${escapeHtml(s.snippet)}"</i>${linkHtml}</li>`;
-    })
-    .join('');
-
-  const html = `<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <title>Phiếu Tư vấn Pháp lý CNTT — LexIT Neuro-Symbolic</title>
-  <style>
-    body { font-family: "Times New Roman", Times, serif; color: #111827; max-width: 820px; margin: 28px auto; padding: 0 24px; line-height: 1.55; }
-    .header-table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
-    .header-table td { text-align: center; vertical-align: top; }
-    .report-title { text-align: center; font-size: 20px; font-weight: bold; text-transform: uppercase; margin: 18px 0 4px; color: #1e3a8a; }
-    .report-sub { text-align: center; font-size: 13px; font-style: italic; color: #4b5563; margin-bottom: 20px; }
-    .section-title { font-size: 15px; font-weight: bold; text-transform: uppercase; color: #1e3a8a; border-bottom: 1.5px solid #1e3a8a; padding-bottom: 4px; margin: 18px 0 10px; }
-    .box { background: #f9fafb; border: 1px solid #d1d5db; border-radius: 6px; padding: 12px 14px; font-size: 14px; white-space: pre-wrap; }
-    .print-bar { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 16px; font-family: sans-serif; }
-    .print-btn { background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 16px; font-weight: 600; cursor: pointer; }
-    @media print { .print-bar { display: none; } body { margin: 0; } }
-  </style>
-</head>
-<body>
-  <div class="print-bar">
-    <button class="print-btn" onclick="window.print()">🖨️ In Phiếu Tư vấn / Lưu PDF</button>
-  </div>
-  <table class="header-table">
-    <tr>
-      <td style="width:45%;">
-        <b>HỆ THỐNG TRỢ LÝ ẢO PHÁP LUẬT LEX-IT</b><br/>
-        <span>Kiến trúc Neuro-Symbolic Hybrid AI</span>
-      </td>
-      <td style="width:55%;">
-        <b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br/>
-        <b>Độc lập - Tự do - Hạnh phúc</b><br/>
-        <span>───────────────</span>
-      </td>
-    </tr>
-  </table>
-  <div class="report-title">PHIẾU TƯ VẤN PHÁP LUẬT CÔNG NGHỆ THÔNG TIN & AN NINH MẠNG</div>
-  <div class="report-sub">Thời điểm trích xuất: ${escapeHtml(nowStr)} • Mã kiểm chứng: Symbolic-Rule-Engine-v2.2</div>
-
-  <div class="section-title">I. NỘI DUNG TÌNH HUỐNG / YÊU CẦU TƯ VẤN</div>
-  <div class="box">${escapeHtml(questionText || 'Tư vấn pháp luật CNTT')}</div>
-
-  ${
-    calcRowsHtml
-      ? `<div class="section-title">II. BẢNG TÍNH KHUNG HÌNH PHẠT & CHẾ TÀI TẤT ĐỊNH (SYMBOLIC ENGINE)</div>${calcRowsHtml}`
-      : ''
-  }
-
-  <div class="section-title">III. Ý KIẾN TƯ VẤN PHÁP LÝ CHI TIẾT</div>
-  <div class="box">${escapeHtml(botMsg?.text || '')}</div>
-
-  ${
-    sourcesHtml
-      ? `<div class="section-title">IV. CĂN CỨ VĂN BẢN QUY PHẠM PHÁP LUẬT TRÍCH DẪN</div><ul style="font-size:13.5px;padding-left:20px;">${sourcesHtml}</ul>`
-      : ''
-  }
-
-  <div style="margin-top:26px;font-size:12.5px;color:#4b5563;border-top:1px dashed #cbd5e1;padding-top:10px;">
-    <b>Hướng dẫn trình báo khi bị xâm phạm quyền và lợi ích hợp pháp trên không gian mạng:</b><br/>
-    1. Lưu giữ nguyên trạng bằng chứng điện tử (ảnh chụp màn hình kèm URL, thời gian, sao kê giao dịch, hợp đồng điện tử).<br/>
-    2. Nộp đơn trình báo kèm Phiếu tư vấn này tới Phòng An ninh mạng và phòng, chống tội phạm sử dụng công nghệ cao (PA05 - Công an tỉnh/thành phố) hoặc Cơ quan điều tra nơi cư trú.
-  </div>
-</body>
-</html>`;
-
-  const win = isCapacitorNative() ? null : window.open('', '_blank', 'width=900,height=800');
-  if (win) {
-    win.document.write(html);
-    win.document.close();
-  } else {
-    downloadHtmlFallback('Phieu_Tu_Van_Phap_Ly_LexIT.html', html);
-  }
-}
-
-// ============================================================================
 // MAIN APP: KIẾN TRÚC 3 SHELL LEXIT (PUBLIC LANDING / DARK AI WORKSPACE / LIGHT PROFILE)
 // ============================================================================
 function createBlankConversation() {
@@ -432,15 +167,6 @@ function getConversationSignature(conv) {
 }
 
 function App() {
-  const nativeMobile = useMemo(() => isCapacitorNative(), []);
-  const [apiBaseUrl, setApiBaseUrl] = useState(() =>
-    resolveInitialApiBaseUrl({
-      envUrl: ENV_API_BASE_URL,
-      mobileEnvUrl: MOBILE_ENV_API_BASE_URL,
-      isNative: isCapacitorNative(),
-    })
-  );
-  const [showServerModal, setShowServerModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth > 768 : true
   );
@@ -484,12 +210,7 @@ function App() {
   useEffect(() => {
     const isLightShell = appRoute.shell === 'profile';
     document.documentElement.setAttribute('data-theme', isLightShell ? 'light' : 'dark');
-    if (nativeMobile) {
-      StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-      StatusBar.setStyle({ style: isLightShell ? Style.Light : Style.Dark }).catch(() => {});
-      StatusBar.setBackgroundColor({ color: isLightShell ? '#ffffff' : '#040d1d' }).catch(() => {});
-    }
-  }, [appRoute.shell, nativeMobile]);
+  }, [appRoute.shell]);
 
   // Quản lý danh sách cuộc trò chuyện (đồng bộ PostgreSQL + bộ nhớ đệm localStorage)
   const [conversations, setConversations] = useState(() => {
@@ -514,11 +235,8 @@ function App() {
 
   const [activeConvId, setActiveConvId] = useState(() => conversations[0]?.id || 'conv-default');
   const [input, setInput] = useState('');
-  const [asOfDate, setAsOfDate] = useState('');
-  const [isComparisonMode, setIsComparisonMode] = useState(false);
   const [showSymbolicPanel, setShowSymbolicPanel] = useState(false);
   const [isGraphFullscreen, setIsGraphFullscreen] = useState(false);
-  const [activeTab, setActiveTab] = useState('sources'); // 'sources' | 'rules'
   const [isLoading, setIsLoading] = useState(false);
   const [currentSymbolicData, setCurrentSymbolicData] = useState(null);
   const [copiedMsgIdx, setCopiedMsgIdx] = useState(null);
@@ -527,14 +245,6 @@ function App() {
   const [evidenceAttachment, setEvidenceAttachment] = useState(null);
   const [isUploadingEvidence, setIsUploadingEvidence] = useState(false);
   const evidenceInputRef = useRef(null);
-
-  // Bảng Thực nghiệm Định lượng Trực tiếp (Benchmark Modal)
-  const [showBenchmarkModal, setShowBenchmarkModal] = useState(false);
-  const [benchmarkData, setBenchmarkData] = useState(null);
-  const [isLoadingBenchmark, setIsLoadingBenchmark] = useState(false);
-  const [benchmarkError, setBenchmarkError] = useState('');
-
-  const [backendStatus, setBackendStatus] = useState({ pgvector: false, vectorCount: null });
 
   // Tài khoản & Bộ công cụ LegalTech
   const [userToken, setUserToken] = useState(() => readStoredAuth().token);
@@ -554,8 +264,8 @@ function App() {
   const recognitionRef = useRef(null);
   const voiceNoticeTimerRef = useRef(null);
   const speechSupported = useMemo(
-    () => Boolean(getSpeechRecognitionConstructor()) && !nativeMobile,
-    [nativeMobile]
+    () => Boolean(getSpeechRecognitionConstructor()),
+    []
   );
 
   const showVoiceNotice = useCallback((msg) => {
@@ -604,7 +314,7 @@ function App() {
       syncedSignaturesRef.current.set(conv.id, sig);
       axios
         .put(
-          `${apiBaseUrl}/conversations/${encodeURIComponent(conv.id)}`,
+          `${API_BASE_URL}/conversations/${encodeURIComponent(conv.id)}`,
           {
             id: conv.id,
             title: conv.title || 'Cuộc trò chuyện mới',
@@ -618,7 +328,7 @@ function App() {
           syncedSignaturesRef.current.delete(conv.id);
         });
     },
-    [apiBaseUrl, userToken]
+    [userToken]
   );
 
   // Tự động đồng bộ hội thoại đang mở về PostgreSQL khi AI trả lời xong
@@ -635,7 +345,7 @@ function App() {
     const headers = { ...API_HEADERS, 'X-User-Token': userToken };
 
     axios
-      .get(`${apiBaseUrl}/auth/me`, { headers })
+      .get(`${API_BASE_URL}/auth/me`, { headers })
       .then((res) => {
         if (!cancelled && res.data?.user) {
           setCurrentUser(res.data.user);
@@ -661,7 +371,7 @@ function App() {
       });
 
     axios
-      .get(`${apiBaseUrl}/conversations`, { headers, params: { limit: 50 } })
+      .get(`${API_BASE_URL}/conversations`, { headers, params: { limit: 50 } })
       .then((res) => {
         if (cancelled) return;
         const serverItems = Array.isArray(res.data?.items) ? res.data.items : [];
@@ -694,7 +404,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [apiBaseUrl, userToken]);
+  }, [userToken]);
 
   useEffect(() => {
     return () => {
@@ -784,7 +494,7 @@ function App() {
 
   const toggleVoiceInput = () => {
     const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
-    if (!SpeechRecognitionCtor || nativeMobile) {
+    if (!SpeechRecognitionCtor) {
       showVoiceNotice(formatSpeechErrorMessage('unsupported'));
       return;
     }
@@ -843,52 +553,6 @@ function App() {
     window.speechSynthesis.speak(utter);
   };
 
-  // Kiểm tra sức khỏe Backend & PGVector ngay khi mở App hoặc đổi máy chủ API
-  const checkBackendHealth = useCallback(
-    (overrideUrl) => {
-      const targetBase = overrideUrl || apiBaseUrl;
-      axios
-        .get(`${targetBase}/health`, { headers: API_HEADERS })
-        .then((res) => {
-          setBackendStatus({
-            pgvector: Boolean(res.data?.pgvector_ready),
-            vectorCount: typeof res.data?.vector_count === 'number' ? res.data.vector_count : null,
-          });
-        })
-        .catch(() => {
-          setBackendStatus({ pgvector: false, vectorCount: null });
-        });
-    },
-    [apiBaseUrl]
-  );
-
-  useEffect(() => {
-    checkBackendHealth();
-  }, [checkBackendHealth]);
-
-  const handleSaveApiUrl = useCallback(
-    (nextUrl) => {
-      const saved = persistApiBaseUrl(nextUrl);
-      if (saved) {
-        setApiBaseUrl(saved);
-        checkBackendHealth(saved);
-      }
-    },
-    [checkBackendHealth]
-  );
-
-  const handleResetApiUrl = useCallback(() => {
-    resetPersistedApiBaseUrl();
-    const fallback = resolveInitialApiBaseUrl({
-      envUrl: ENV_API_BASE_URL,
-      mobileEnvUrl: MOBILE_ENV_API_BASE_URL,
-      isNative: nativeMobile,
-    });
-    setApiBaseUrl(fallback);
-    checkBackendHealth(fallback);
-    return fallback;
-  }, [checkBackendHealth, nativeMobile]);
-
   useEffect(() => {
     if (isNearBottomRef.current) {
       chatEndRef.current?.scrollIntoView({ behavior: isLoading ? 'auto' : 'smooth' });
@@ -936,7 +600,7 @@ function App() {
       syncedSignaturesRef.current.delete(id);
       if (userToken) {
         axios
-          .delete(`${apiBaseUrl}/conversations/${encodeURIComponent(id)}`, {
+          .delete(`${API_BASE_URL}/conversations/${encodeURIComponent(id)}`, {
             headers: { ...API_HEADERS, 'X-User-Token': userToken },
           })
           .catch(() => {
@@ -956,7 +620,7 @@ function App() {
         return remaining;
       });
     },
-    [activeConvId, apiBaseUrl, userToken]
+    [activeConvId, userToken]
   );
 
   // Vũ khí 1: Xử lý tải lên ảnh chụp màn hình / PDF bằng chứng để OCR tự động
@@ -981,7 +645,7 @@ function App() {
     reader.onload = async () => {
       try {
         const base64Part = extractBase64FromDataUrl(reader.result);
-        const res = await axios.post(`${apiBaseUrl}/analyze-evidence`, {
+        const res = await axios.post(`${API_BASE_URL}/analyze-evidence`, {
           filename: file.name,
           content_base64: base64Part,
         }, { headers: API_HEADERS });
@@ -1014,27 +678,6 @@ function App() {
     reader.readAsDataURL(file);
   };
 
-  // Vũ khí 5: Mở & chạy Bảng Thực nghiệm Định lượng (Benchmark)
-  const handleRunBenchmark = useCallback(async (live = false) => {
-    setShowBenchmarkModal(true);
-    setIsLoadingBenchmark(true);
-    setBenchmarkError('');
-    try {
-      const res = await axios.get(`${apiBaseUrl}/benchmark/run`, { params: { live }, headers: API_HEADERS });
-      setBenchmarkData(res.data);
-    } catch (err) {
-      console.error('Lỗi chạy benchmark:', err);
-      setBenchmarkError(
-        formatApiErrorMessage(
-          err,
-          'Không thể chạy kiểm thử Benchmark lúc này. Vui lòng kiểm tra kết nối Backend.'
-        )
-      );
-    } finally {
-      setIsLoadingBenchmark(false);
-    }
-  }, [apiBaseUrl]);
-
   // Gửi câu hỏi với luồng Streaming thời gian thực
   const sendMessage = async (questionText) => {
     const hasExplicitQuestion = typeof questionText === 'string' && questionText.trim().length > 0;
@@ -1052,7 +695,7 @@ function App() {
       evidenceAttachment,
       selectedTopicFilter,
       topicFilters: TOPIC_FILTERS,
-      asOfDate,
+      asOfDate: '',
       hasExplicitQuestion,
     });
 
@@ -1104,14 +747,14 @@ function App() {
     setIsLoading(true);
 
     try {
-      const res = await fetch(`${apiBaseUrl}/chat/stream`, {
+      const res = await fetch(`${API_BASE_URL}/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...API_HEADERS },
         signal: controller.signal,
         body: JSON.stringify({
           question: textToSend,
           as_of_date: asOfDateToSend,
-          comparison_mode: isComparisonMode,
+          comparison_mode: false,
           history: historyPayload,
         }),
       });
@@ -1271,14 +914,14 @@ function App() {
       let recovered = false;
       if (error?.status !== 401 && error?.status !== 413 && error?.status !== 429) {
         try {
-          const fallbackRes = await fetch(`${apiBaseUrl}/chat`, {
+          const fallbackRes = await fetch(`${API_BASE_URL}/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...API_HEADERS },
             signal: controller.signal,
             body: JSON.stringify({
               question: textToSend,
               as_of_date: asOfDateToSend,
-              comparison_mode: isComparisonMode,
+              comparison_mode: false,
               history: historyPayload,
             }),
           });
@@ -1317,7 +960,7 @@ function App() {
       if (!recovered) {
         const errText = error?.status
           ? `⚠️ **Yêu cầu không thành công (HTTP ${error.status}):** ${error.detail || 'Máy chủ từ chối yêu cầu hoặc quá tải tạm thời. Vui lòng thử lại.'}`
-          : `⚠️ **Không thể kết nối tới máy chủ Backend (\`${apiBaseUrl}\`).**\n\nHãy đảm bảo máy tính đang chạy \`python main.py\` trong thư mục \`backend/\`, Docker PostgreSQL (\`law_postgres_graph\`) đang bật, hoặc mở **Cài đặt → Máy chủ API** để cấu hình lại địa chỉ IP mạng LAN.`;
+          : `⚠️ **Không thể kết nối tới máy chủ Backend (\`${API_BASE_URL}\`).**\n\nHãy đảm bảo máy chủ đang chạy \`python main.py\` trong thư mục \`backend/\` và PostgreSQL Docker (\`law_postgres_graph\`) đang bật.`;
         setConversations((prev) =>
           prev.map((c) =>
             c.id === targetConvId
@@ -1374,10 +1017,10 @@ function App() {
       setArticleDetailTarget({
         docCode: payload.docCode,
         articleNumber: String(payload.articleNumber),
-        asOf: payload.asOf || payload.asOfDate || resolveArticleDrawerAsOf(activeSymbolic, asOfDate),
+        asOf: payload.asOf || payload.asOfDate || resolveArticleDrawerAsOf(activeSymbolic, ''),
       });
     },
-    [activeSymbolic, asOfDate]
+    [activeSymbolic]
   );
 
   const askInWorkspaceChat = (promptText) => {
@@ -1387,97 +1030,6 @@ function App() {
     sendMessage(promptText);
   };
 
-  // Nút Back vật lý / cử chỉ trên Android (Capacitor)
-  const backHandlerRef = useRef(null);
-  useEffect(() => {
-    backHandlerRef.current = ({ canGoBack } = {}) => {
-      if (articleDetailTarget) {
-        setArticleDetailTarget(null);
-        return;
-      }
-      if (showServerModal) {
-        setShowServerModal(false);
-        return;
-      }
-      if (showComplianceModal) {
-        setShowComplianceModal(false);
-        return;
-      }
-      if (showDraftingModal) {
-        setShowDraftingModal(false);
-        return;
-      }
-      if (showBenchmarkModal) {
-        setShowBenchmarkModal(false);
-        return;
-      }
-      if (showSymbolicPanel) {
-        setIsGraphFullscreen(false);
-        setShowSymbolicPanel(false);
-        return;
-      }
-      if (appRoute.shell === 'workspace' && sidebarOpen && window.innerWidth <= 768) {
-        setSidebarOpen(false);
-        return;
-      }
-      if (appRoute.shell !== 'home') {
-        if (canGoBack && window.history.length > 1) {
-          window.history.back();
-        } else {
-          navigateTo('/home', { replace: true });
-        }
-        return;
-      }
-      CapacitorApp.exitApp().catch(() => {});
-    };
-  }, [
-    appRoute.shell,
-    articleDetailTarget,
-    navigateTo,
-    showBenchmarkModal,
-    showComplianceModal,
-    showDraftingModal,
-    showServerModal,
-    showSymbolicPanel,
-    sidebarOpen,
-  ]);
-
-  useEffect(() => {
-    if (!nativeMobile) return undefined;
-    let listenerHandle = null;
-    let active = true;
-    CapacitorApp.addListener('backButton', (event) => {
-      backHandlerRef.current?.(event);
-    })
-      .then((handle) => {
-        if (active) {
-          listenerHandle = handle;
-        } else {
-          handle.remove();
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      listenerHandle?.remove?.();
-    };
-  }, [nativeMobile]);
-
-  const serverConfigModalNode = showServerModal ? (
-    <Suspense fallback={null}>
-      <ServerConfigModal
-        key={`${apiBaseUrl}-open`}
-        isOpen={showServerModal}
-        onClose={() => setShowServerModal(false)}
-        currentApiUrl={apiBaseUrl}
-        apiHeaders={API_HEADERS}
-        isNative={nativeMobile}
-        onSaveApiUrl={handleSaveApiUrl}
-        onResetDefault={handleResetApiUrl}
-      />
-    </Suspense>
-  ) : null;
-
   // ====================================================================
   // SHELL 1: PUBLIC DARK MARKETING LANDING (/home)
   // ====================================================================
@@ -1486,18 +1038,16 @@ function App() {
       <div className="lx-home-shell-wrap dark-theme">
         <Suspense fallback={<ShellSuspenseFallback />}>
           <HomePage
-            apiBaseUrl={apiBaseUrl}
+            apiBaseUrl={API_BASE_URL}
             apiHeaders={API_HEADERS}
             currentUser={currentUser}
             onNavigate={navigateTo}
-            onOpenServerConfig={() => setShowServerModal(true)}
             onLogout={() => {
               handleLogout();
               navigateTo('/home');
             }}
           />
         </Suspense>
-        {serverConfigModalNode}
       </div>
     );
   }
@@ -1513,32 +1063,28 @@ function App() {
     );
 
     return (
-      <>
-        <Suspense fallback={<ShellSuspenseFallback />}>
-          <AuthPage
-            mode={authMode}
-            onChangeMode={(nextMode) => {
-              const targetAuthPath =
-                nextMode === 'register'
-                  ? `/auth/register?next=${encodeURIComponent(redirectDestination)}`
-                  : buildLoginRedirectPath(redirectDestination);
-              navigateTo(targetAuthPath);
-            }}
-            onClose={() => navigateTo('/home')}
-            onAuthComplete={() => navigateTo(redirectDestination, { replace: true })}
-            onOpenServerConfig={() => setShowServerModal(true)}
-            apiBaseUrl={apiBaseUrl}
-            apiHeaders={API_HEADERS}
-            currentUser={currentUser}
-            onAuthSuccess={handleAuthSuccess}
-            onLogout={() => {
-              handleLogout();
-              navigateTo('/home');
-            }}
-          />
-        </Suspense>
-        {serverConfigModalNode}
-      </>
+      <Suspense fallback={<ShellSuspenseFallback />}>
+        <AuthPage
+          mode={authMode}
+          onChangeMode={(nextMode) => {
+            const targetAuthPath =
+              nextMode === 'register'
+                ? `/auth/register?next=${encodeURIComponent(redirectDestination)}`
+                : buildLoginRedirectPath(redirectDestination);
+            navigateTo(targetAuthPath);
+          }}
+          onClose={() => navigateTo('/home')}
+          onAuthComplete={() => navigateTo(redirectDestination, { replace: true })}
+          apiBaseUrl={API_BASE_URL}
+          apiHeaders={API_HEADERS}
+          currentUser={currentUser}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={() => {
+            handleLogout();
+            navigateTo('/home');
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1547,29 +1093,26 @@ function App() {
   // ====================================================================
   if (appRoute.shell === 'profile') {
     return (
-      <>
-        <Suspense fallback={<ShellSuspenseFallback light />}>
-          <ProfileLayout
-            key={`${appRoute.page}-${currentUser?.id || 'user'}`}
-            activeTab={appRoute.page}
-            currentUser={currentUser}
-            userToken={userToken}
-            apiBaseUrl={apiBaseUrl}
-            apiHeaders={API_HEADERS}
-            conversations={conversations}
-            onNavigate={navigateTo}
-            onAuthSuccess={handleAuthSuccess}
-            onLogout={() => {
-              handleLogout();
-              navigateTo('/home');
-            }}
-            onSelectConversation={selectConversationById}
-            onDeleteConversation={deleteConversation}
-            onNewChat={createNewChat}
-          />
-        </Suspense>
-        {serverConfigModalNode}
-      </>
+      <Suspense fallback={<ShellSuspenseFallback light />}>
+        <ProfileLayout
+          key={`${appRoute.page}-${currentUser?.id || 'user'}`}
+          activeTab={appRoute.page}
+          currentUser={currentUser}
+          userToken={userToken}
+          apiBaseUrl={API_BASE_URL}
+          apiHeaders={API_HEADERS}
+          conversations={conversations}
+          onNavigate={navigateTo}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={() => {
+            handleLogout();
+            navigateTo('/home');
+          }}
+          onSelectConversation={selectConversationById}
+          onDeleteConversation={deleteConversation}
+          onNewChat={createNewChat}
+        />
+      </Suspense>
     );
   }
 
@@ -1596,7 +1139,6 @@ function App() {
           onCloseSidebar={() => setSidebarOpen(false)}
           activePage={appRoute.page}
           currentUser={currentUser}
-          backendStatus={backendStatus}
           conversations={conversations}
           activeConvId={activeConvId}
           historySearch={historySearch}
@@ -1617,8 +1159,6 @@ function App() {
           onNavigate={navigateTo}
           onOpenDrafting={() => setShowDraftingModal(true)}
           onOpenCompliance={() => setShowComplianceModal(true)}
-          onOpenBenchmark={() => handleRunBenchmark(false)}
-          onOpenServerConfig={() => setShowServerModal(true)}
           onLogout={() => {
             handleLogout();
             navigateTo('/home');
@@ -1643,9 +1183,9 @@ function App() {
         {appRoute.page === 'legal-document' ? (
           <Suspense fallback={<ShellSuspenseFallback />}>
             <LegalDocumentSearchPage
-              apiBaseUrl={apiBaseUrl}
+              apiBaseUrl={API_BASE_URL}
               apiHeaders={API_HEADERS}
-              defaultAsOfDate={asOfDate || '2026-11-19'}
+              defaultAsOfDate="2026-11-19"
               onOpenArticleDetail={openArticleDetail}
               onAskAboutDocument={askInWorkspaceChat}
             />
@@ -1653,9 +1193,9 @@ function App() {
         ) : appRoute.page === 'judgement' ? (
           <Suspense fallback={<ShellSuspenseFallback />}>
             <PrecedentSearchPage
-              apiBaseUrl={apiBaseUrl}
+              apiBaseUrl={API_BASE_URL}
               apiHeaders={API_HEADERS}
-              defaultAsOfDate={asOfDate || '2026-11-19'}
+              defaultAsOfDate="2026-11-19"
               onOpenArticleDetail={openArticleDetail}
               onAskAboutPrecedent={askInWorkspaceChat}
             />
@@ -1663,9 +1203,9 @@ function App() {
         ) : appRoute.page === 'legal-update' ? (
           <Suspense fallback={<ShellSuspenseFallback />}>
             <LegalUpdatePage
-              apiBaseUrl={apiBaseUrl}
+              apiBaseUrl={API_BASE_URL}
               apiHeaders={API_HEADERS}
-              defaultAsOfDate={asOfDate || '2026-11-19'}
+              defaultAsOfDate="2026-11-19"
               onNavigate={navigateTo}
               onOpenArticleDetail={openArticleDetail}
               onAskAboutDocument={askInWorkspaceChat}
@@ -1682,42 +1222,6 @@ function App() {
                     <span className="model-name">LexIT Neuro-Symbolic</span>
                     <span className="model-version">2.2 Hybrid</span>
                   </div>
-                </div>
-
-                <div className="topbar-right">
-                  <button
-                    type="button"
-                    className="topbar-pill-btn benchmark-trigger-btn"
-                    onClick={() => handleRunBenchmark(false)}
-                    title="Mở bảng thực nghiệm định lượng 40 ca (Naive RAG vs. Hybrid RAG)"
-                    aria-label="Kiểm chứng 40 ca"
-                  >
-                    <BarChart3 size={15} />
-                    <span>Kiểm chứng 40 ca</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`topbar-pill-btn ${isComparisonMode ? 'active-ab' : ''}`}
-                    onClick={() => setIsComparisonMode(!isComparisonMode)}
-                    aria-pressed={isComparisonMode}
-                    title="So sánh song song Naive Vector RAG vs. Neuro-Symbolic Hybrid RAG"
-                    aria-label="So sánh đối chứng A/B"
-                  >
-                    {isComparisonMode ? <ToggleRight size={17} /> : <ToggleLeft size={17} />}
-                    <span>So sánh A/B</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`topbar-pill-btn ${showSymbolicPanel ? 'active-graph' : ''}`}
-                    onClick={() => setShowSymbolicPanel(!showSymbolicPanel)}
-                    aria-pressed={showSymbolicPanel}
-                    aria-label="Bật hoặc tắt bảng Văn bản liên quan và Dấu vết Logic"
-                  >
-                    <BookOpen size={15} />
-                    <span>Văn bản & Dấu vết</span>
-                  </button>
                 </div>
               </header>
 
@@ -1758,7 +1262,7 @@ function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className={`chatgpt-thread ${isComparisonMode ? 'wide' : ''}`}>
+                  <div className="chatgpt-thread">
                     {messages.map((msg, index) => {
                       if (msg.role === 'user') {
                         return (
@@ -1768,7 +1272,6 @@ function App() {
                         );
                       }
 
-                      const stepCount = msg.symbolicData?.reasoning?.rule_steps?.length || 0;
                       const srcCount = msg.symbolicData?.sources?.length || 0;
 
                       return (
@@ -1790,41 +1293,12 @@ function App() {
                                 aria-busy="true"
                               >
                                 <div className="loading-title">
-                                  Đang truy xuất căn cứ pháp luật & suy luận Symbolic...
-                                </div>
-                                <div className="loading-steps-inline">
-                                  <span>1. PGVector Hybrid</span>
-                                  <span>→</span>
-                                  <span>2. Phân tích Điều luật</span>
-                                  <span>→</span>
-                                  <span>3. Rule Engine</span>
+                                  Đang tra cứu văn bản pháp luật và tổng hợp câu trả lời...
                                 </div>
                                 <div className="skeleton-lines" aria-hidden="true">
                                   <div className="skeleton-bar w-90" />
                                   <div className="skeleton-bar w-75" />
                                   <div className="skeleton-bar w-55" />
-                                </div>
-                              </div>
-                            ) : isComparisonMode && msg.naiveText ? (
-                              <div className="comparison-container">
-                                <div className="comparison-card naive-card">
-                                  <div className="card-header naive-header">
-                                    <span className="card-badge">NAIVE VECTOR RAG (CHỈ DÙNG VECTOR)</span>
-                                    <span className="warning-chip">Dễ nhầm chủ thể/mức phạt</span>
-                                  </div>
-                                  <div className="card-body markdown-prose">
-                                    <MarkdownContent>{cleanLegalMarkdown(msg.naiveText)}</MarkdownContent>
-                                  </div>
-                                </div>
-
-                                <div className="comparison-card hybrid-card">
-                                  <div className="card-header hybrid-header">
-                                    <span className="card-badge highlight">NEURO-SYMBOLIC HYBRID RAG</span>
-                                    <span className="success-chip">Chính xác theo Rule Engine</span>
-                                  </div>
-                                  <div className="card-body markdown-prose">
-                                    <MarkdownContent>{cleanLegalMarkdown(msg.text)}</MarkdownContent>
-                                  </div>
                                 </div>
                               </div>
                             ) : (
@@ -1845,48 +1319,18 @@ function App() {
                                   <span>{copiedMsgIdx === index ? 'Đã chép' : 'Sao chép'}</span>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  className="msg-action-btn report-export-btn"
-                                  onClick={() =>
-                                    exportLegalAdvisoryReport(
-                                      index > 0 ? messages[index - 1]?.text : '',
-                                      msg
-                                    )
-                                  }
-                                  title="Xuất Phiếu Tư vấn Pháp lý / Đơn trình báo chuẩn mẫu (In / PDF)"
-                                >
-                                  <FileText size={14} />
-                                  <span>Xuất Phiếu Tư vấn</span>
-                                </button>
-
                                 {msg.symbolicData && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="msg-action-chip"
-                                      onClick={() => {
-                                        setCurrentSymbolicData(msg.symbolicData);
-                                        setShowSymbolicPanel(true);
-                                        setActiveTab('sources');
-                                      }}
-                                    >
-                                      <BookOpen size={13} />
-                                      <span>Văn bản liên quan ({srcCount})</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="msg-action-chip rule-chip"
-                                      onClick={() => {
-                                        setCurrentSymbolicData(msg.symbolicData);
-                                        setShowSymbolicPanel(true);
-                                        setActiveTab('rules');
-                                      }}
-                                    >
-                                      <GitBranch size={13} />
-                                      <span>Dấu vết Logic ({stepCount} bước)</span>
-                                    </button>
-                                  </>
+                                  <button
+                                    type="button"
+                                    className="msg-action-chip"
+                                    onClick={() => {
+                                      setCurrentSymbolicData(msg.symbolicData);
+                                      setShowSymbolicPanel(true);
+                                    }}
+                                  >
+                                    <BookOpen size={13} />
+                                    <span>Văn bản liên quan ({srcCount})</span>
+                                  </button>
                                 )}
 
                                 <button
@@ -1996,22 +1440,6 @@ function App() {
                     ))}
                   </div>
 
-                  <label className="as-of-date-control" title="Bỏ trống để tra cứu theo ngày hiện tại">
-                    <span>Áp dụng quy định theo ngày</span>
-                    <input
-                      type="date"
-                      value={asOfDate}
-                      onChange={(event) => setAsOfDate(event.target.value)}
-                      disabled={isLoading}
-                      aria-label="Ngày áp dụng quy định pháp luật"
-                    />
-                    {asOfDate && (
-                      <button type="button" onClick={() => setAsOfDate('')} disabled={isLoading}>
-                        Hôm nay
-                      </button>
-                    )}
-                  </label>
-
                   <textarea
                     ref={textareaRef}
                     rows={1}
@@ -2055,15 +1483,6 @@ function App() {
                               : 'Đính kèm Bằng chứng (Ảnh/PDF)'}
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        className={`composer-chip ${isComparisonMode ? 'active' : ''}`}
-                        onClick={() => setIsComparisonMode(!isComparisonMode)}
-                        aria-pressed={isComparisonMode}
-                      >
-                        <Layers size={13} />
-                        <span>Đối chứng A/B: {isComparisonMode ? 'Bật' : 'Tắt'}</span>
-                      </button>
                     </div>
 
                     <div className="composer-right-controls">
@@ -2102,32 +1521,19 @@ function App() {
               </div>
             </main>
 
-            {/* Nút tab nổi mép phải mở ngăn kéo Văn bản liên quan */}
-            {!showSymbolicPanel && (
-              <button
-                type="button"
-                className="lx-ws-right-edge-tab"
-                onClick={() => setShowSymbolicPanel(true)}
-                title="Mở bảng Văn bản liên quan & Dấu vết Logic"
-                aria-label="Mở bảng Văn bản liên quan và Dấu vết Logic"
-              >
-                <ChevronLeft size={16} />
-              </button>
-            )}
-
-            {/* 3. NGĂN KÉO PHẢI: VĂN BẢN LIÊN QUAN & DẤU VẾT LOGIC (KHÔNG ĐỒ THỊ 3D) */}
+            {/* 3. NGĂN KÉO PHẢI: VĂN BẢN LIÊN QUAN */}
             {showSymbolicPanel && (
               <aside
                 className={`symbolic-panel lx-ws-right-drawer ${isGraphFullscreen ? 'fullscreen-panel' : ''}`}
-                aria-label="Bảng Văn bản liên quan và Dấu vết Logic"
+                aria-label="Bảng Văn bản liên quan"
               >
                 <div className="panel-header">
                   <div className="panel-title-group">
-                    <Cpu size={18} className="panel-header-icon" />
+                    <BookOpen size={18} className="panel-header-icon" />
                     <div>
-                      <h3 className="panel-title">Văn bản liên quan &amp; Dấu vết</h3>
+                      <h3 className="panel-title">Văn bản liên quan</h3>
                       <span className="panel-sub">
-                        Trích dẫn PGVector • Rule Engine tất định
+                        Danh sách điều luật và tài liệu trích dẫn
                       </span>
                     </div>
                   </div>
@@ -2137,7 +1543,7 @@ function App() {
                       className="panel-close-btn"
                       onClick={() => setIsGraphFullscreen(!isGraphFullscreen)}
                       title={isGraphFullscreen ? 'Thu nhỏ' : 'Mở rộng toàn màn hình'}
-                      aria-label={isGraphFullscreen ? 'Thu nhỏ bảng phân tích' : 'Mở rộng bảng phân tích toàn màn hình'}
+                      aria-label={isGraphFullscreen ? 'Thu nhỏ bảng văn bản liên quan' : 'Mở rộng bảng văn bản liên quan toàn màn hình'}
                     >
                       {isGraphFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                     </button>
@@ -2156,300 +1562,65 @@ function App() {
                   </div>
                 </div>
 
-                <div className="panel-tabs" role="tablist" aria-label="Các chế độ xem phân tích">
-                  <button
-                    type="button"
-                    id="tab-sources"
-                    role="tab"
-                    aria-selected={activeTab === 'sources'}
-                    aria-controls="tabpanel-symbolic"
-                    className={`panel-tab ${activeTab === 'sources' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('sources')}
-                  >
-                    <BookOpen size={14} />
-                    <span>Văn bản liên quan</span>
-                  </button>
-                  <button
-                    type="button"
-                    id="tab-rules"
-                    role="tab"
-                    aria-selected={activeTab === 'rules'}
-                    aria-controls="tabpanel-symbolic"
-                    className={`panel-tab ${activeTab === 'rules' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('rules')}
-                  >
-                    <GitBranch size={14} />
-                    <span>Dấu vết Logic</span>
-                  </button>
-                </div>
-
-                <div
-                  id="tabpanel-symbolic"
-                  role="tabpanel"
-                  aria-labelledby={`tab-${activeTab}`}
-                  className="panel-content"
-                >
-                  {activeTab === 'rules' && (
-                    !activeSymbolic ? (
-                      <div className="empty-state">
-                        <Info size={32} className="empty-icon" />
-                        <p>Hãy đặt một câu hỏi pháp lý để xem dấu vết suy luận tất định (Rule Trace).</p>
-                        <small>
-                          Hệ thống sẽ hiển thị từng bước đối chiếu điều luật, chủ thể và khung xử phạt tại đây.
-                        </small>
-                      </div>
-                    ) : (
-                      <div className="rules-view">
-                        <div className="card-box">
-                          <div className="card-box-title">
-                            <CheckCircle2 size={14} className="icon-success" />
-                            <span>Thực thể phát hiện (Symbolic Query Facts)</span>
-                          </div>
-                          <div className="facts-grid">
-                            <div className="fact-item">
-                              <span className="fact-label">Chủ thể áp dụng:</span>
-                              <span className="fact-value">
-                                {activeSymbolic.reasoning?.facts?.subjects
-                                  ?.map((s) => (s === 'ORGANIZATION' ? 'Tổ chức' : 'Cá nhân'))
-                                  .join(', ') || 'Chung'}
-                              </span>
-                            </div>
-                            {activeSymbolic.reasoning?.facts?.age && (
-                              <div className="fact-item">
-                                <span className="fact-label">Độ tuổi phát hiện:</span>
-                                <span className="fact-value highlight-age">
-                                  {activeSymbolic.reasoning.facts.age} tuổi
-                                </span>
-                              </div>
-                            )}
-                            {activeSymbolic.reasoning?.facts?.article_refs?.length > 0 && (
-                              <div className="fact-item">
-                                <span className="fact-label">Điều luật truy vấn:</span>
-                                <span className="fact-value">
-                                  Điều {activeSymbolic.reasoning.facts.article_refs.join(', ')}
-                                </span>
-                              </div>
-                            )}
-                            {activeSymbolic.reasoning?.facts?.doc_hints?.length > 0 && (
-                              <div className="fact-item">
-                                <span className="fact-label">Văn bản nhận diện:</span>
-                                <span className="fact-value">
-                                  {activeSymbolic.reasoning.facts.doc_hints.join(', ')}
-                                </span>
-                              </div>
-                            )}
-                            {activeSymbolic.reasoning?.facts?.invalid_docs?.length > 0 && (
-                              <div className="fact-item">
-                                <span className="fact-label">Cảnh báo Guardrail:</span>
-                                <span className="fact-value text-danger">
-                                  {activeSymbolic.reasoning.facts.invalid_docs.join(', ')} (Không có trong kho dữ liệu)
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {activeSymbolic.reasoning?.penalty_calculations?.length > 0 && (
-                          <div className="card-box">
-                            <div className="card-box-title">
-                              <Scale size={14} className="icon-primary" />
-                              <span>Mức phạt &amp; Chế tài tính toán tất định</span>
-                            </div>
-                            <div className="calcs-list">
-                              {activeSymbolic.reasoning.penalty_calculations.map((calc, i) => (
-                                <div key={i} className="calc-card">
-                                  <div className="calc-action-title">{calc.action}</div>
-                                  <div className="calc-basis-tag">
-                                    {calc.clause}, {calc.article}
-                                  </div>
-                                  <div className="calc-results-list">
-                                    {calc.calculations.map((c, j) => (
-                                      <div key={j} className="calc-result-row">
-                                        <span className="result-subject">{c.subject_label}:</span>
-                                        <span className="result-amount">{c.display}</span>
-                                        <span className="result-formula">({c.formula})</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                  {calc.sanctions?.length > 0 && (
-                                    <div className="calc-sanctions-box">
-                                      <b>🛠️ Biện pháp bổ sung / Khắc phục:</b>
-                                      {calc.sanctions.map((s, idx) => (
-                                        <div key={idx}>• {s}</div>
-                                      ))}
-                                    </div>
-                                  )}
-                                  {calc.criminal_escalations?.length > 0 && (
-                                    <div className="calc-criminal-box">
-                                      <b>⚖️ Liên đới Trách nhiệm Hình sự (Multi-Hop → BLHS 2015):</b>
-                                      {calc.criminal_escalations.map((ce, idx) => (
-                                        <div key={idx} className="criminal-item">
-                                          <div>• <b>{ce.title}</b></div>
-                                          <div className="criminal-sub">Điều kiện: {ce.condition}</div>
-                                          <div className="criminal-pen">Khung hình phạt: {ce.penalty}</div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {activeSymbolic.reasoning?.penalty_calculations?.length > 0 && (
-                          <WhatIfSandbox
-                            penaltyCalcs={activeSymbolic.reasoning.penalty_calculations}
-                            apiBaseUrl={apiBaseUrl}
-                          />
-                        )}
-
-                        {activeSymbolic.reasoning?.law_paths?.length > 0 && (
-                          <div className="card-box">
-                            <div className="card-box-title">
-                              <GitBranch size={14} className="icon-purple" />
-                              <span>Đường dẫn dẫn chiếu nhiều bước</span>
-                            </div>
-                            {activeSymbolic.reasoning.law_paths.map((path, idx) => (
-                              <div key={idx} className="step-item">
-                                <div className="step-badge">
-                                  {(path.nodes || []).map((node) => `Điều ${node.number}`).join(' → ')}
-                                </div>
-                                <div className="step-detail">
-                                  {(path.nodes?.at(-1)?.text || '').slice(0, 900)}
-                                </div>
-                                <div className="step-basis">
-                                  {path.doc_title || path.doc_code}
-                                  {path.source_url && (
-                                    <> • <a href={path.source_url} target="_blank" rel="noreferrer">Mở nguồn</a></>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {activeSymbolic.reasoning?.matched_precedents?.length > 0 && (
-                          <div className="card-box">
-                            <div className="card-box-title">
-                              <BookOpen size={14} className="icon-purple" />
-                              <span>Án lệ / bản án có liên kết căn cứ</span>
-                            </div>
-                            {activeSymbolic.reasoning.matched_precedents.map((precedent) => (
-                              <div key={precedent.id} className="source-card">
-                                <div className="source-header">
-                                  <span className="source-title">{precedent.title}</span>
-                                  <span className="source-page">{precedent.status || 'UNKNOWN'}</span>
-                                </div>
-                                <div className="source-article">
-                                  {precedent.court} • {precedent.decision_number} • {precedent.decision_date}
-                                </div>
-                                <p className="source-snippet"><b>Vấn đề pháp lý:</b> {precedent.legal_issue}</p>
-                                <p className="source-snippet"><b>Kết luận:</b> {precedent.holding}</p>
-                                <p className="source-effective-date">
-                                  Liên kết {precedent.relation} với Điều {precedent.article_number} {precedent.doc_code}.
-                                  {precedent.status === 'UNKNOWN' && ' Chưa xác minh trạng thái án lệ.'}
-                                </p>
-                                {precedent.source_url && (
-                                  <a className="source-official-link" href={precedent.source_url} target="_blank" rel="noreferrer">
-                                    Mở nguồn chính thức
-                                  </a>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        <div className="card-box">
-                          <div className="card-box-title">
-                            <ShieldCheck size={14} className="icon-purple" />
-                            <span>
-                              Các bước suy luận luật (Deterministic Rule Trace)
-                              {activeSymbolic.reasoning?.as_of_date
-                                ? ` • áp dụng tại ${activeSymbolic.reasoning.as_of_date}`
-                                : ''}
-                            </span>
-                          </div>
-                          {activeSymbolic.reasoning?.rule_steps?.length > 0 ? (
-                            <div className="steps-timeline">
-                              {activeSymbolic.reasoning.rule_steps.map((step, idx) => (
-                                <div key={idx} className="step-item">
-                                  <div className="step-badge">{formatRuleBadge(step.rule)}</div>
-                                  <div className="step-detail">{step.detail}</div>
-                                  <div className="step-basis">Căn cứ: {step.basis}</div>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="muted-note">
-                              Truy vấn quy định chung (không phát sinh phép chia khung phạt tiền).
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  )}
-
-                  {activeTab === 'sources' && (
-                    <div className="sources-view">
-                      <div className="card-box-title">
-                        <BookOpen size={14} className="icon-primary" />
-                        <span>Nguồn luật và án lệ đã truy xuất</span>
-                      </div>
-                      {activeSymbolic?.sources?.length > 0 ? (
-                        activeSymbolic.sources.map((src, i) => (
-                          <div key={i} className="source-card">
-                            <div className="source-header">
-                              <span className="source-title">{src.title}</span>
-                              {src.page != null && <span className="source-page">Trang {src.page}</span>}
-                            </div>
-                            <div className="source-article">{src.article}</div>
-                            {src.source_type === 'PRECEDENT' && (
-                              <div className="source-effective-date">
-                                Quyết định ngày {src.decision_date || 'không rõ'} • trạng thái: {src.status || 'chưa xác minh'}
-                              </div>
-                            )}
-                            {(src.effective_from || src.effective_to) && (
-                              <div className="source-effective-date">
-                                Hiệu lực: {src.effective_from || 'không rõ'} đến {src.effective_to || 'chưa ghi nhận ngày kết thúc'}
-                              </div>
-                            )}
-                            <p className="source-snippet">{src.snippet}</p>
-                            <div className="source-card-actions">
-                              {src.source_type !== 'PRECEDENT' && parseStatuteTarget(src) && (
-                                <button
-                                  type="button"
-                                  className="source-detail-btn"
-                                  onClick={() => {
-                                    const parsed = parseStatuteTarget(src);
-                                    if (parsed) {
-                                      openArticleDetail({
-                                        ...parsed,
-                                        asOf: resolveArticleDrawerAsOf(activeSymbolic, asOfDate),
-                                      });
-                                    }
-                                  }}
-                                >
-                                  <Eye size={13} />
-                                  <span>Xem toàn văn &amp; Lược đồ hiệu lực</span>
-                                </button>
-                              )}
-                              {src.source_url && (
-                                <a className="source-official-link" href={src.source_url} target="_blank" rel="noreferrer">
-                                  Mở nguồn chính thức
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="empty-state">
-                          <BookOpen size={28} className="empty-icon" />
-                          <p>Chưa có đoạn trích dẫn cho câu hỏi hiện tại.</p>
-                        </div>
-                      )}
+                <div className="panel-content">
+                  <div className="sources-view">
+                    <div className="card-box-title">
+                      <BookOpen size={14} className="icon-primary" />
+                      <span>Nguồn luật và án lệ đã truy xuất</span>
                     </div>
-                  )}
+                    {activeSymbolic?.sources?.length > 0 ? (
+                      activeSymbolic.sources.map((src, i) => (
+                        <div key={i} className="source-card">
+                          <div className="source-header">
+                            <span className="source-title">{src.title}</span>
+                            {src.page != null && <span className="source-page">Trang {src.page}</span>}
+                          </div>
+                          <div className="source-article">{src.article}</div>
+                          {src.source_type === 'PRECEDENT' && (
+                            <div className="source-effective-date">
+                              Quyết định ngày {src.decision_date || 'không rõ'} • trạng thái: {src.status || 'chưa xác minh'}
+                            </div>
+                          )}
+                          {(src.effective_from || src.effective_to) && (
+                            <div className="source-effective-date">
+                              Hiệu lực: {src.effective_from || 'không rõ'} đến {src.effective_to || 'chưa ghi nhận ngày kết thúc'}
+                            </div>
+                          )}
+                          <p className="source-snippet">{src.snippet}</p>
+                          <div className="source-card-actions">
+                            {src.source_type !== 'PRECEDENT' && parseStatuteTarget(src) && (
+                              <button
+                                type="button"
+                                className="source-detail-btn"
+                                onClick={() => {
+                                  const parsed = parseStatuteTarget(src);
+                                  if (parsed) {
+                                    openArticleDetail({
+                                      ...parsed,
+                                      asOf: resolveArticleDrawerAsOf(activeSymbolic, ''),
+                                    });
+                                  }
+                                }}
+                              >
+                                <Eye size={13} />
+                                <span>Xem toàn văn &amp; Lược đồ hiệu lực</span>
+                              </button>
+                            )}
+                            {src.source_url && (
+                              <a className="source-official-link" href={src.source_url} target="_blank" rel="noreferrer">
+                                Mở nguồn chính thức
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="empty-state">
+                        <BookOpen size={28} className="empty-icon" />
+                        <p>Chưa có đoạn trích dẫn cho câu hỏi hiện tại.</p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </aside>
             )}
@@ -2458,28 +1629,15 @@ function App() {
       </div>
 
       {/* Modals & Drawers dùng chung trong không gian làm việc */}
-      {showBenchmarkModal && (
-        <Suspense fallback={null}>
-          <BenchmarkModal
-            isOpen={showBenchmarkModal}
-            onClose={() => setShowBenchmarkModal(false)}
-            data={benchmarkData}
-            isLoading={isLoadingBenchmark}
-            error={benchmarkError}
-            onRunBenchmark={handleRunBenchmark}
-          />
-        </Suspense>
-      )}
-
       {showComplianceModal && (
         <Suspense fallback={null}>
           <ComplianceReviewModal
             isOpen={showComplianceModal}
             onClose={() => setShowComplianceModal(false)}
-            apiBaseUrl={apiBaseUrl}
+            apiBaseUrl={API_BASE_URL}
             apiHeaders={API_HEADERS}
             userToken={userToken}
-            defaultAsOfDate={asOfDate}
+            defaultAsOfDate=""
             onSendResultToChat={askInWorkspaceChat}
           />
         </Suspense>
@@ -2490,10 +1648,10 @@ function App() {
           <LegalDraftingModal
             isOpen={showDraftingModal}
             onClose={() => setShowDraftingModal(false)}
-            apiBaseUrl={apiBaseUrl}
+            apiBaseUrl={API_BASE_URL}
             apiHeaders={API_HEADERS}
             userToken={userToken}
-            defaultAsOfDate={asOfDate}
+            defaultAsOfDate=""
             onSendDraftToChat={askInWorkspaceChat}
           />
         </Suspense>
@@ -2504,20 +1662,19 @@ function App() {
           <ArticleDetailDrawer
             target={articleDetailTarget}
             onClose={() => setArticleDetailTarget(null)}
-            apiBaseUrl={apiBaseUrl}
+            apiBaseUrl={API_BASE_URL}
             apiHeaders={API_HEADERS}
             onNavigateArticle={(docCode, articleNumber) =>
               openArticleDetail({
                 docCode,
                 articleNumber,
-                asOf: articleDetailTarget?.asOf || resolveArticleDrawerAsOf(activeSymbolic, asOfDate),
+                asOf: articleDetailTarget?.asOf || resolveArticleDrawerAsOf(activeSymbolic, ''),
               })
             }
             onAskAboutArticle={askInWorkspaceChat}
           />
         </Suspense>
       )}
-      {serverConfigModalNode}
     </div>
   );
 }

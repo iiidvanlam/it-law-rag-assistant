@@ -110,6 +110,18 @@ VALID_DOC_CODES = {
     "52/2013/NĐ-CP",
     "85/2016/NĐ-CP",
     "48/CP-KGVX",
+    # Các Luật chuyên ngành CNTT / Chuyển đổi số / Không gian mạng bổ sung (đang có hiệu lực 2026)
+    "148/2025/QH15",
+    "131/2025/QH15",
+    "07/2017/QH14",
+    "115/2025/QH15",
+    "75/2025/QH15",
+    "126/2025/QH15",
+    "117/2025/QH15",
+    "01/2026/QH16",
+    "49/2010/QH12",
+    "26/2023/QH15",
+    "15/2012/QH13",
 }
 
 # These known instruments are outside the corpus's subject area. Unknown codes
@@ -146,6 +158,7 @@ LAW_NAME_HINTS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"luật\s+an\s+ninh\s+mạng(?!\s*(?:2018|2025))", re.IGNORECASE), "116/2025/QH15"),
     (re.compile(r"luật\s+an\s+toàn\s+thông\s+tin\s+mạng", re.IGNORECASE), "86/2015/QH13"),
     (re.compile(r"luật\s+(?:công\s+nghệ\s+thông\s+tin|cntt)", re.IGNORECASE), "67/2006/QH11"),
+    (re.compile(r"luật\s+chuyển\s+đổi\s+số", re.IGNORECASE), "148/2025/QH15"),
     (re.compile(r"luật\s+giao\s+dịch\s+điện\s+tử", re.IGNORECASE), "20/2023/QH15"),
     (re.compile(r"luật\s+viễn\s+thông", re.IGNORECASE), "24/2023/QH15"),
     (re.compile(r"luật\s+dữ\s+liệu(?!\s+cá\s+nhân)", re.IGNORECASE), "60/2024/QH15"),
@@ -155,7 +168,16 @@ LAW_NAME_HINTS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"luật\s+công\s+nghệ\s+cao", re.IGNORECASE), "133/2025/QH15"),
     (re.compile(r"luật\s+khoa\s+học\s*,?\s*công\s+nghệ", re.IGNORECASE), "93/2025/QH15"),
     (re.compile(r"luật\s+thương\s+mại\s+điện\s+tử", re.IGNORECASE), "122/2025/QH15"),
-    (re.compile(r"luật\s+sở\s+hữu\s+trí\s+tuệ", re.IGNORECASE), "07/2022/QH15"),
+    (re.compile(r"luật\s+(?:sửa\s+đổi(?:,\s*bổ\s+sung)?\s+(?:một\s+số\s+điều\s+của\s+)?)?luật\s+sở\s+hữu\s+trí\s+tuệ\s*2025|luật\s+sở\s+hữu\s+trí\s+tuệ\s*2025", re.IGNORECASE), "131/2025/QH15"),
+    (re.compile(r"luật\s+sở\s+hữu\s+trí\s+tuệ(?!\s*2025)", re.IGNORECASE), "07/2022/QH15"),
+    (re.compile(r"luật\s+chuyển\s+giao\s+công\s+nghệ\s*2025|luật\s+sửa\s+đổi(?:,\s*bổ\s+sung)?\s+(?:một\s+số\s+điều\s+của\s+)?luật\s+chuyển\s+giao\s+công\s+nghệ", re.IGNORECASE), "115/2025/QH15"),
+    (re.compile(r"luật\s+chuyển\s+giao\s+công\s+nghệ(?!\s*2025)", re.IGNORECASE), "07/2017/QH14"),
+    (re.compile(r"luật\s+(?:sửa\s+đổi(?:,\s*bổ\s+sung)?\s+(?:một\s+số\s+điều\s+của\s+)?luật\s+)?quảng\s+cáo", re.IGNORECASE), "75/2025/QH15"),
+    (re.compile(r"luật\s+báo\s+chí", re.IGNORECASE), "126/2025/QH15"),
+    (re.compile(r"luật\s+bảo\s+vệ\s+bí\s+mật\s+nhà\s+nước", re.IGNORECASE), "117/2025/QH15"),
+    (re.compile(r"luật\s+tiếp\s+cận\s+thông\s+tin", re.IGNORECASE), "01/2026/QH16"),
+    (re.compile(r"luật\s+bưu\s+chính", re.IGNORECASE), "49/2010/QH12"),
+    (re.compile(r"luật\s+căn\s+cước", re.IGNORECASE), "26/2023/QH15"),
     (re.compile(r"luật\s+bảo\s+vệ\s+quyền\s+lợi\s+người\s+tiêu\s+dùng", re.IGNORECASE), "19/2023/QH15"),
     (re.compile(r"luật\s+tần\s+số\s+vô\s+tuyến\s+điện", re.IGNORECASE), "42/2009/QH12"),
     (re.compile(r"luật\s+(?:số\s+)?20/2026/QH16|luật\s+sửa\s+đổi(?:,\s*bổ\s+sung)?\s+(?:một\s+số\s+điều\s+của\s+)?luật\s+tần\s+số", re.IGNORECASE), "20/2026/QH16"),
@@ -706,32 +728,11 @@ def apply_penalty_rules(
 
 
 # ---------------------------------------------------------------------------
-# Chuẩn hóa Quy phạm (Norm / Rule Classification) & Nguồn gốc kiểm chứng (Provenance)
+# Nguồn gốc kiểm chứng (Verification Status)
 # ---------------------------------------------------------------------------
-class NormType:
-    OBLIGATION = "OBLIGATION"    # Nghĩa vụ / Trách nhiệm (phải thực hiện)
-    RIGHT = "RIGHT"              # Quyền / Cho phép (được phép, có quyền)
-    PROHIBITION = "PROHIBITION"  # Cấm đoán / Vi phạm (không được, nghiêm cấm)
-    CONDITION = "CONDITION"      # Điều kiện áp dụng
-    EXCEPTION = "EXCEPTION"      # Ngoại lệ (trừ trường hợp)
-
-
 class VerificationStatus:
     VERIFIED = "VERIFIED"        # Đã đối soát chuẩn văn bản gốc
     CANDIDATE = "CANDIDATE"      # Ứng viên sinh từ LLM, cần kiểm chứng
-
-
-@dataclass
-class ProvenanceRef:
-    source_code: str             # Mã văn bản (VD: 15/2020/NĐ-CP)
-    article_number: int | str    # Điều số
-    clause_number: int | None = None
-    point_letter: str | None = None
-    page: int | None = None
-    quote: str = ""              # Trích đoạn chứng minh gốc
-    source_url: str | None = None
-    extractor_version: str = "v2.2-hybrid"
-    status: str = VerificationStatus.VERIFIED
 
 
 # ---------------------------------------------------------------------------
@@ -891,4 +892,148 @@ def infer_criminal_escalation(doc_code: str, article_number: int | str, action_n
         or next((rule for rule in candidates if rule.matches_weak(norm_act)), None)
     )
     return [chosen.to_dict()] if chosen else []
+
+
+# ---------------------------------------------------------------------------
+# Privacy Guard (Ẩn danh PII theo Luật Bảo vệ DLCN 91/2025/QH15) & CRAG Decomposition
+# ---------------------------------------------------------------------------
+_PII_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PII_LABELED_CCCD_RE = re.compile(
+    r"(?i)((?:CCCD|CMND|số\s+căn\s+cước|căn\s+cước\s+công\s+dân)\s*(?:số\s*)?[:#-]?\s*)(\d{9,12})\b"
+)
+_PII_BARE_CCCD_RE = re.compile(r"(?<!\d)0\d{11}(?!\d)")
+_PII_CARD_16_RE = re.compile(r"(?<!\d)(?:\d{4}[ -]){3}\d{4}(?!\d)")
+_PII_LABELED_STK_RE = re.compile(
+    r"(?i)(\b(?:STK|số\s+tài\s+khoản|tài\s+khoản\s+ngân\s+hàng)\s*[:#-]?\s*)(\d{8,16})\b"
+)
+_PII_VN_PHONE_RE = re.compile(
+    r"(?<!\d)(?:\+84|0)(?:3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-9])(?:[.\-\s]?\d){7}(?!\d)"
+)
+_PII_TYPE_LABELS_VI: dict[str, str] = {
+    "email": "Email",
+    "cccd": "CCCD/CMND",
+    "bank_account": "STK/Thẻ ngân hàng",
+    "phone": "Số điện thoại",
+}
+
+
+def redact_sensitive_pii(text: str) -> dict:
+    """Ẩn danh tất định thông tin định danh cá nhân (SĐT, CCCD, Email, STK) trước khi gửi API LLM ngoại vi.
+
+    Bảo toàn tuyệt đối số tiền phạt (10.000.000 đồng), độ tuổi, ngày tháng và số hiệu văn bản luật.
+    """
+    raw = unicodedata.normalize("NFC", str(text or ""))
+    if not raw.strip():
+        return {
+            "redacted_text": raw,
+            "redacted_count": 0,
+            "counts_by_type": {},
+            "redacted_types": [],
+            "legal_basis": "Điều 8 & Điều 9 Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15",
+            "summary": "Không phát hiện dữ liệu định danh cá nhân nhạy cảm cần ẩn danh.",
+        }
+
+    counts: dict[str, int] = {}
+    out = raw
+
+    out, n_email = _PII_EMAIL_RE.subn("[EMAIL_ĐÃ_ẨN]", out)
+    if n_email:
+        counts["email"] = n_email
+
+    out, n_cccd_labeled = _PII_LABELED_CCCD_RE.subn(r"\1[CCCD_ĐÃ_ẨN]", out)
+    out, n_cccd_bare = _PII_BARE_CCCD_RE.subn("[CCCD_ĐÃ_ẨN]", out)
+    if n_cccd_labeled + n_cccd_bare:
+        counts["cccd"] = n_cccd_labeled + n_cccd_bare
+
+    out, n_card = _PII_CARD_16_RE.subn("[STK_ĐÃ_ẨN]", out)
+    out, n_stk = _PII_LABELED_STK_RE.subn(r"\1[STK_ĐÃ_ẨN]", out)
+    if n_card + n_stk:
+        counts["bank_account"] = n_card + n_stk
+
+    out, n_phone = _PII_VN_PHONE_RE.subn("[SĐT_ĐÃ_ẨN]", out)
+    if n_phone:
+        counts["phone"] = n_phone
+
+    total = sum(counts.values())
+    redacted_types = list(counts.keys())
+    if total > 0:
+        detail_parts = [f"{cnt} {_PII_TYPE_LABELS_VI.get(k, k)}" for k, cnt in counts.items()]
+        summary = f"Đã tự động ẩn danh {total} thông tin định danh cá nhân ({', '.join(detail_parts)}) trước khi xử lý AI."
+    else:
+        summary = "Không phát hiện dữ liệu định danh cá nhân nhạy cảm cần ẩn danh."
+
+    return {
+        "redacted_text": out,
+        "redacted_count": total,
+        "counts_by_type": counts,
+        "redacted_types": redacted_types,
+        "legal_basis": "Điều 8 & Điều 9 Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15",
+        "summary": summary,
+    }
+
+
+_COMPOUND_CONNECTOR_RE = re.compile(
+    r"\s*(?:;\s*|\bđồng\s+thời\b|\bbên\s+cạnh\s+đó\b|\bngoài\s+ra\s+còn\b|\bkèm\s+theo\s+hành\s+vi\b)\s*",
+    re.IGNORECASE,
+)
+_VUA_MARKER_RE = re.compile(r"\bvừa\s+", re.IGNORECASE)
+_SUBJECT_PREFIX_RE = re.compile(
+    r"^\s*(?:một\s+)?(công\s+ty|doanh\s+nghiệp|tổ\s+chức|cá\s+nhân|người\s+dùng|nhà\s+mạng|"
+    r"học\s+sinh(?:\s+\d{1,2}\s+tuổi)?|sinh\s+viên(?:\s+\d{1,2}\s+tuổi)?)\b",
+    re.IGNORECASE,
+)
+_TRAILING_QUESTION_TAIL_RE = re.compile(
+    r"\s*(?:,?\s*(?:thì\s+)?(?:sẽ\s+)?(?:bị\s+)?(?:xử\s+phạt|xử\s+lý|phạt)\s+"
+    r"(?:như\s+thế\s+nào|thế\s+nào|bao\s+nhiêu(?:\s+tiền)?|ra\s+sao)\??|\?+)\s*$",
+    re.IGNORECASE,
+)
+
+
+def decompose_compound_legal_query(question: str) -> list[str]:
+    """Phân rã tất định câu hỏi tình huống đa hành vi (CRAG Multi-Action Decomposition).
+
+    Chỉ kích hoạt khi câu hỏi không nêu số Điều cụ thể và có cấu trúc liệt kê nhiều hành vi độc lập
+    ('vừa ... vừa ...', 'đồng thời', 'bên cạnh đó', 'ngoài ra còn', 'kèm theo hành vi', dấu ';').
+    """
+    clean = unicodedata.normalize("NFC", str(question or "")).strip()
+    if not clean or len(clean) < 25:
+        return []
+    if analyze_question(clean).article_refs:
+        return []
+
+    subject_match = _SUBJECT_PREFIX_RE.match(clean)
+    subject_prefix = subject_match.group(1).strip() if subject_match else ""
+
+    raw_parts: list[str] = []
+    if len(_VUA_MARKER_RE.findall(clean)) >= 2:
+        split_vua = _VUA_MARKER_RE.split(clean)
+        lead_prefix = split_vua[0].strip(" ,;:")
+        if not subject_prefix and lead_prefix:
+            sm = _SUBJECT_PREFIX_RE.search(lead_prefix)
+            if sm:
+                subject_prefix = sm.group(1).strip()
+        raw_parts = [p.strip(" ,;.") for p in split_vua[1:] if p.strip(" ,;.")]
+    elif _COMPOUND_CONNECTOR_RE.search(clean):
+        raw_parts = [p.strip(" ,;.") for p in _COMPOUND_CONNECTOR_RE.split(clean) if p.strip(" ,;.")]
+    else:
+        return []
+
+    sub_queries: list[str] = []
+    seen: set[str] = set()
+    for part in raw_parts:
+        clause = _TRAILING_QUESTION_TAIL_RE.sub("", part).strip(" ,;.")
+        clause = re.sub(r"^(?:và|lại\s+còn|còn)\s+", "", clause, flags=re.IGNORECASE).strip()
+        words = re.findall(r"[a-zA-ZÀ-ỹ0-9]{2,}", clause)
+        if len(words) < 3:
+            continue
+        if subject_prefix and not _SUBJECT_PREFIX_RE.match(clause):
+            clause = f"{subject_prefix} {clause}"
+        key = clause.lower()
+        if key not in seen:
+            seen.add(key)
+            sub_queries.append(clause)
+        if len(sub_queries) >= 4:
+            break
+
+    return sub_queries if len(sub_queries) >= 2 else []
 

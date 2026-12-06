@@ -63,12 +63,6 @@ ARTICLE_FULLTEXT_INDEX = "article_fulltext"
 DEFAULT_EMBEDDING_DIM = 3072
 
 SUBJECT_CATEGORIES = {"INDIVIDUAL", "ORGANIZATION", "STATE_AGENCY", "ANY"}
-CATEGORY_LABELS = {
-    "INDIVIDUAL": "Cá nhân",
-    "ORGANIZATION": "Tổ chức",
-    "STATE_AGENCY": "Cơ quan nhà nước",
-    "ANY": "Mọi cơ quan, tổ chức, cá nhân",
-}
 
 # Các Điều trọng tâm thường xuyên được truy vấn để ưu tiên nhúng Vector nhanh
 PRIORITY_ARTICLES: dict[str, set[int | str]] = {
@@ -86,6 +80,15 @@ PRIORITY_ARTICLES: dict[str, set[int | str]] = {
     "20/2023/QH15": {6, 8, 22},
     "24/2023/QH15": {9, 13},
     "60/2024/QH15": {10, 14},
+    "148/2025/QH15": {1, 4, 5, 6, 7, 8, 22, 23, 27, 28, 31, 32, 36, 38, 40, 41, 43, 46, 47},
+    "131/2025/QH15": {1, "8a", "198b"},
+    "115/2025/QH15": {1, 7, 8, "35a"},
+    "75/2025/QH15": {1, 15, 23},
+    "126/2025/QH15": {2, 9, 10, 30, 31, 50},
+    "117/2025/QH15": {1, 5, 7, 15, 27},
+    "01/2026/QH16": {1, 3, 5, 11, 17, 30},
+    "26/2023/QH15": {1, 3, 7, 9, 10, 31, 33, 45},
+    "15/2012/QH13": {5, 6, 22, 134},
     "100/2015/QH13": {12, 14, 155, 156, 159, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 331},
 }
 
@@ -1284,6 +1287,24 @@ def _sync_graph_amendment_links(session) -> None:
             r.provenance_status = 'SEMANTIC_VERIFIED_CROSS_DOC_LINK'
         """,
         pairs=curated_sanction_pairs,
+    ).consume()
+
+    # Liên kết kế thừa / thay thế cấp văn bản (Document-level REPLACES)
+    doc_replacements = [
+        {"new_code": "148/2025/QH15", "old_code": "67/2006/QH11", "effective_from": "2026-07-01"},
+        {"new_code": "116/2025/QH15", "old_code": "24/2018/QH14", "effective_from": "2026-07-01"},
+        {"new_code": "116/2025/QH15", "old_code": "86/2015/QH13", "effective_from": "2026-07-01"},
+    ]
+    session.run(
+        """
+        UNWIND $reps AS rep
+        MATCH (new_doc:LegalDoc {code: rep.new_code})
+        MATCH (old_doc:LegalDoc {code: rep.old_code})
+        MERGE (new_doc)-[r:REPLACES]->(old_doc)
+        SET r.effective_from = rep.effective_from,
+            r.provenance_status = 'REGISTERED_REPLACEMENT_SET'
+        """,
+        reps=doc_replacements,
     ).consume()
 
 

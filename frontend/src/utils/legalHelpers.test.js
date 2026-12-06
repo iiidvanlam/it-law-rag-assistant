@@ -16,6 +16,8 @@ import {
   formatPgVectorStatusLabel,
   extractBase64FromDataUrl,
   formatApiErrorMessage,
+  getSpeechRecognitionConstructor,
+  formatSpeechErrorMessage,
 } from './legalHelpers.js';
 
 test('parseStatuteTarget extracts docCode and articleNumber from STATUTE source_id', () => {
@@ -42,6 +44,8 @@ test('parseStatuteTarget returns null for incomplete sources', () => {
 test('formatRuleBadge maps known rules, criminal prefix, and unknown fallback', () => {
   assert.equal(formatRuleBadge('INDIVIDUAL_HALVING'), 'Nguyên tắc khung phạt đối với Cá nhân (bằng 1/2 Tổ chức)');
   assert.equal(formatRuleBadge('CRIMINAL_STATUTORY_ARTICLE_288'), 'Căn cứ truy cứu trách nhiệm hình sự');
+  assert.equal(formatRuleBadge('PII_PRIVACY_GUARD_91_2025'), 'Bảo vệ & ẩn danh dữ liệu cá nhân (Luật 91/2025/QH15)');
+  assert.equal(formatRuleBadge('CRAG_MULTI_ACTION_DECOMPOSITION'), 'Phân rã tình huống đa hành vi (Corrective RAG)');
   assert.equal(formatRuleBadge('CUSTOM_RULE'), 'CUSTOM_RULE');
   assert.equal(formatRuleBadge(''), 'Nguyên tắc pháp lý');
 });
@@ -310,4 +314,33 @@ test('formatApiErrorMessage extracts detail string, validation array, 429 rate-l
     /429/
   );
   assert.equal(formatApiErrorMessage({}, 'Lỗi mặc định'), 'Lỗi mặc định');
+});
+
+test('getSpeechRecognitionConstructor safely resolves SpeechRecognition or webkitSpeechRecognition', () => {
+  function MockStandard() {}
+  function MockWebkit() {}
+
+  assert.equal(getSpeechRecognitionConstructor(undefined), null);
+  assert.equal(getSpeechRecognitionConstructor(null), null);
+  assert.equal(getSpeechRecognitionConstructor({}), null);
+  assert.equal(getSpeechRecognitionConstructor({ SpeechRecognition: 'invalid' }), null);
+  assert.equal(
+    getSpeechRecognitionConstructor({ SpeechRecognition: MockStandard, webkitSpeechRecognition: MockWebkit }),
+    MockStandard
+  );
+  assert.equal(
+    getSpeechRecognitionConstructor({ webkitSpeechRecognition: MockWebkit }),
+    MockWebkit
+  );
+});
+
+test('formatSpeechErrorMessage returns user-friendly Vietnamese guidance and ignores aborted', () => {
+  assert.equal(formatSpeechErrorMessage('aborted'), '');
+  assert.match(formatSpeechErrorMessage('unsupported'), /giọng nói|trình duyệt|thiết bị/i);
+  assert.match(formatSpeechErrorMessage('not-allowed'), /quyền|micro/i);
+  assert.match(formatSpeechErrorMessage('service-not-allowed'), /quyền|micro|thiết bị/i);
+  assert.match(formatSpeechErrorMessage('audio-capture'), /micro/i);
+  assert.match(formatSpeechErrorMessage('no-speech'), /giọng nói/i);
+  assert.match(formatSpeechErrorMessage('network'), /kết nối|mạng/i);
+  assert.ok(formatSpeechErrorMessage('unknown-err').length > 0);
 });

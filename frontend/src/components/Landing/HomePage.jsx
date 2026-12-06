@@ -60,7 +60,6 @@ export function HomePage({
   apiHeaders,
   currentUser,
   onNavigate,
-  onOpenServerConfig,
   onLogout,
 }) {
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
@@ -733,17 +732,11 @@ export function HomePage({
             <button type="button" onClick={() => setShowContactModal(true)}>
               Liên hệ &amp; Hỗ trợ
             </button>
-            {onOpenServerConfig && (
-              <button type="button" onClick={onOpenServerConfig}>
-                Cấu hình kết nối máy chủ
-              </button>
-            )}
           </div>
         </div>
 
         <div className="lx-footer-bottom">
           <span>© 2026 LexIT — Trợ lý AI Pháp luật Công nghệ thông tin Việt Nam</span>
-          <span>Thông tin tra cứu kèm trích dẫn văn bản gốc phục vụ tham khảo chuyên môn</span>
         </div>
       </footer>
 

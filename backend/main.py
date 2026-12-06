@@ -63,7 +63,9 @@ from legal_rules import (
     QueryFacts,
     analyze_question,
     apply_penalty_rules,
+    decompose_compound_legal_query,
     infer_criminal_escalation,
+    redact_sensitive_pii,
     requires_out_of_scope_guardrail,
     _leading_article_int,
 )
@@ -135,7 +137,7 @@ _ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:4173,http://127.0.0.1:4173,http://localhost:3000,http://127.0.0.1:3000,http://localhost,https://localhost,capacitor://localhost",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:4173,http://127.0.0.1:4173,http://localhost:3000,http://127.0.0.1:3000",
     ).split(",")
     if origin.strip()
 ]
@@ -156,6 +158,12 @@ from workspace_tools import (
     review_it_compliance_document,
     search_legal_documents,
     search_precedents_catalog,
+)
+from mcp_server import (
+    AGENTIC_TOOLS_CATALOG,
+    MCP_PROTOCOL_VERSION,
+    build_mcp_tools_list,
+    build_openai_function_schemas,
 )
 
 _RATE_LIMITS = {
@@ -178,6 +186,8 @@ _RATE_LIMITS = {
     "/legal/documents/search": (60, 60),
     "/legal/updates": (60, 60),
     "/support/contact": (10, 60),
+    "/agent/tools": (60, 60),
+    "/agent/pii-redact": (60, 60),
 }
 _rate_hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 _rate_lock = threading.Lock()
@@ -2922,6 +2932,7 @@ class EvidenceAnalysisResponse(_FlexibleResponseModel):
     is_valid_evidence: bool
     rejection_reason: str | None = None
     facts: dict[str, Any]
+    pii_protection: dict[str, Any] | None = None
 
 
 class BenchmarkRunResponse(_FlexibleResponseModel):
@@ -3036,6 +3047,9 @@ class ComplianceReviewResponse(_FlexibleResponseModel):
     counts: dict[str, int]
     summary: str
     llm_advisory: str | None = None
+    pii_protection: dict[str, Any] | None = None
+    clause_count: int | None = None
+    redline_patch_markdown: str | None = None
     findings: list[dict[str, Any]]
 
 
@@ -3052,6 +3066,30 @@ class LegalDraftResponse(_FlexibleResponseModel):
     cited_statutes: list[str]
     llm_refined: bool = False
     used_llm: bool | None = None
+
+
+class PiiRedactionRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=100_000)
+
+
+class PiiRedactionResponse(_FlexibleResponseModel):
+    redacted_text: str
+    redacted_count: int
+    counts_by_type: dict[str, int]
+    redacted_types: list[str]
+    legal_basis: str
+    summary: str
+
+
+class AgentToolsManifestResponse(_FlexibleResponseModel):
+    service: str
+    version: str
+    mcp_protocol_version: str
+    mcp_stdio_command: list[str]
+    authentication: dict[str, Any]
+    total_tools: int
+    tools: list[dict[str, Any]]
+    openai_functions: list[dict[str, Any]]
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -3336,6 +3374,7 @@ def graph_overview(doc_code: str | None = None, limit: int = Query(default=110, 
                         '15/2020/NĐ-CP', '174/2026/NĐ-CP', '330/2026/NĐ-CP', '24/2018/QH14', '116/2025/QH15', '67/2006/QH11', '13/2023/NĐ-CP',
                         '147/2024/NĐ-CP', '20/2023/QH15', '24/2023/QH15', '60/2024/QH15',
                         '71/2025/QH15', '91/2025/QH15', '122/2025/QH15', '133/2025/QH15', '134/2025/QH15',
+                        '148/2025/QH15', '131/2025/QH15', '26/2023/QH15',
                         '20/2026/QH16', '248/2026/NĐ-CP', '100/2015/QH13'
                     ]
                     OPTIONAL MATCH (k:Clause)-[:PART_OF]->(a)
@@ -3405,7 +3444,11 @@ _CORE_IT_CYBER_PATTERN = re.compile(
     r"dữ\s+liệu\s+số|lưu\s+trữ\s+dữ\s+liệu|lộ\s+lọt\s+dữ\s+liệu|lộ\s+thông\s+tin|"
     r"mã\s+độc|virus|ransomware|ddos|từ\s+chối\s+dịch\s+vụ|tấn\s+công\s+mạng|xâm\s+nhập\s+trái\s+phép|"
     r"bẻ\s+khóa|chiếm\s+quyền|hack|hacker|deepfake|trí\s+tuệ\s+nhân\s+tạo|công\s+nghệ\s+cao|"
-    r"công\s+nghiệp\s+công\s+nghệ\s+số|chuyển\s+đổi\s+số|mật\s+mã\s+dân\s+sự|viễn\s+thông|tần\s+số|"
+    r"công\s+nghiệp\s+công\s+nghệ\s+số|chuyển\s+đổi\s+số|chính\s+phủ\s+số|kinh\s+tế\s+số|xã\s+hội\s+số|"
+    r"hạ\s+tầng\s+số|nền\s+tảng\s+số|danh\s+tính\s+số|dữ\s+liệu\s+mở|định\s+danh\s+điện\s+tử|căn\s+cước\s+điện\s+tử|"
+    r"chuyển\s+giao\s+công\s+nghệ|quảng\s+cáo\s+trực\s+tuyến|quảng\s+cáo\s+xuyên\s+biên\s+giới|"
+    r"báo\s+chí\s+điện\s+tử|bí\s+mật\s+nhà\s+nước|tiếp\s+cận\s+thông\s+tin|sở\s+hữu\s+trí\s+tuệ|"
+    r"mật\s+mã\s+dân\s+sự|viễn\s+thông|tần\s+số|"
     r"vô\s+tuyến\s+điện|kích\s+sóng|phá\s+sóng|can\s+nhiễu|\bsim\b|thuê\s+bao|nhà\s+mạng|tên\s+miền|"
     r"domain|server|máy\s+chủ|máy\s+tính|phần\s+mềm|ứng\s+dụng|\bapp\b|trò\s+chơi\s+điện\s+tử|\bgame\b|"
     r"người\s+chơi|bưu\s+chính|chiếm\s+đoạt\s+tài\s+khoản|tài\s+khoản\s+ngân\s+hàng|tài\s+khoản\s+mạng|"
@@ -3498,8 +3541,6 @@ _DEFAULT_EVIDENCE_PROMPTS = {
     "hãy phân tích hành vi vi phạm và tính mức phạt từ bằng chứng đính kèm.",
 }
 
-_DEFAULT_EVIDENCE_PROMPT = "Hãy phân tích hành vi vi phạm pháp luật trong bằng chứng trên và tính mức xử phạt."
-
 _EVIDENCE_META_RE = re.compile(
     r"\b(bằng chứng|đính kèm|hình ảnh|ảnh này|ảnh trên|ảnh chụp|hình này|hình trên|tệp này|tệp trên|file này|file trên)\b"
     r"|^(hãy\s+)?phân tích (hành vi\s+)?(vi phạm)?"
@@ -3531,6 +3572,9 @@ _CURRENT_DOC_CODES = {
     "71/2025/QH15", "248/2026/NĐ-CP",
     "122/2025/QH15", "133/2025/QH15", "134/2025/QH15", "20/2026/QH16",
     "91/2025/QH15", "93/2025/QH15", "356/2025/NĐ-CP",
+    "148/2025/QH15", "131/2025/QH15", "115/2025/QH15",
+    "75/2025/QH15", "126/2025/QH15", "117/2025/QH15",
+    "01/2026/QH16", "26/2023/QH15",
 }
 _BLHS_EXCLUSIVE_ARTICLES = {12, 14, 155, 156, 159, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 331}
 
@@ -3780,7 +3824,7 @@ def _check_scope_and_domain_guardrails(
             f"Hệ thống chuyên sâu về **Pháp luật Công nghệ thông tin, Viễn thông, Dữ liệu & An toàn thông tin mạng**, tiêu biểu gồm:\n"
             f"1. **Nghị định 174/2026/NĐ-CP** (hiệu lực 01/07/2026) về xử phạt trong lĩnh vực bưu chính, viễn thông, CNTT và giao dịch điện tử; **Nghị định 15/2020/NĐ-CP** và các sửa đổi là văn bản lịch sử đến 30/06/2026.\n"
             f"2. **Luật An ninh mạng 2025** (116/2025/QH15; hiệu lực 01/07/2026), **Nghị định 330/2026/NĐ-CP** (hiệu lực 19/08/2026) và văn bản lịch sử 24/2018/QH14.\n"
-            f"3. **Luật Công nghệ thông tin 2006** (67/2006/QH11), **Luật Công nghiệp công nghệ số 2025** (71/2025/QH15), **Luật Trí tuệ nhân tạo 2025** (134/2025/QH15).\n"
+            f"3. **Luật Chuyển đổi số 2025** (148/2025/QH15; hiệu lực 01/07/2026, thay thế **Luật Công nghệ thông tin 2006** 67/2006/QH11), **Luật Công nghiệp công nghệ số 2025** (71/2025/QH15), **Luật Trí tuệ nhân tạo 2025** (134/2025/QH15).\n"
             f"4. **Nghị định 13/2023/NĐ-CP**, **Luật Dữ liệu 2024** (60/2024/QH15), **Luật Bảo vệ dữ liệu cá nhân 2025** (91/2025/QH15), cùng Nghị định 330/2026/NĐ-CP.\n"
             f"5. **Luật Giao dịch điện tử 2023** (20/2023/QH15), **Luật Thương mại điện tử** (122/2025/QH15), **Bộ luật Hình sự 2015 (sửa đổi 2017)** & **Bộ luật Dân sự 2015**.\n\n"
             f"👉 *Vui lòng kiểm tra lại số hiệu văn bản hoặc mô tả rõ hành vi vi phạm cụ thể để tôi tra cứu giúp bạn.*"
@@ -4235,6 +4279,121 @@ def _prepare_retrieval_bundle(request: ChatRequest, *, force_live_llm: bool = Fa
         reference_date=parse_as_of(request.as_of_date),
     )
 
+    # Corrective RAG (CRAG): Phân rã câu hỏi đa hành vi phức hợp (đã ẩn danh PII) và truy xuất bổ sung từng hành vi độc lập
+    sub_queries = (
+        decompose_compound_legal_query(redact_sensitive_pii(search_query_text)["redacted_text"])
+        if not is_followup and not search_facts.article_refs
+        else []
+    )
+    if len(sub_queries) >= 2:
+        seen_doc_keys = {
+            (
+                str((d.metadata or {}).get("doc_code") or ""),
+                str((d.metadata or {}).get("article_number") or ""),
+                (d.page_content or "")[:120],
+            )
+            for d in neural_docs
+        }
+        seen_action_keys = {
+            (
+                str(a.get("doc_code") or ""),
+                str(a.get("article_number") or ""),
+                str(a.get("action_name") or ""),
+            )
+            for a in graph_result.get("matched_actions", [])
+        }
+        seen_penalty_keys = {
+            (
+                str(c.get("doc_code") or ""),
+                str(c.get("article_number") or ""),
+                str(c.get("action") or ""),
+            )
+            for c in graph_result.get("penalty_calculations", [])
+        }
+        seen_pv_keys = {
+            (str(v.get("doc_code") or ""), str(v.get("article_number") or ""))
+            for v in graph_result.get("provision_versions", [])
+        }
+        existing_node_ids = {n.get("id") for n in (graph_result.get("graph_view") or {}).get("nodes", [])}
+        existing_edge_keys = {
+            (e.get("source"), e.get("target"), e.get("label"))
+            for e in (graph_result.get("graph_view") or {}).get("edges", [])
+        }
+
+        for sub_q in sub_queries:
+            sub_facts = _prepare_search_facts_for_blhs(analyze_question(sub_q))
+            sub_vec = _get_cached_embedding(sub_q)
+            sub_docs = fast_pg_hybrid_search(sub_q, sub_facts, sub_vec, as_of=effective_date, k=3)
+            for sd in sub_docs:
+                sd_key = (
+                    str((sd.metadata or {}).get("doc_code") or ""),
+                    str((sd.metadata or {}).get("article_number") or ""),
+                    (sd.page_content or "")[:120],
+                )
+                if sd_key not in seen_doc_keys:
+                    seen_doc_keys.add(sd_key)
+                    neural_docs.append(sd)
+
+            sub_art_ids = [
+                str(d.metadata["article_id"])
+                for d in sub_docs
+                if d.metadata and d.metadata.get("article_id")
+            ]
+            sub_graph = query_knowledge_graph(
+                facts=sub_facts,
+                raw_question=sub_q,
+                neural_article_ids=sub_art_ids,
+                query_vector=sub_vec,
+                as_of=effective_date,
+                reference_date=parse_as_of(request.as_of_date),
+            )
+            for act in sub_graph.get("matched_actions", []):
+                ak = (
+                    str(act.get("doc_code") or ""),
+                    str(act.get("article_number") or ""),
+                    str(act.get("action_name") or ""),
+                )
+                if ak not in seen_action_keys:
+                    seen_action_keys.add(ak)
+                    graph_result["matched_actions"].append(act)
+            for calc in sub_graph.get("penalty_calculations", []):
+                ck = (
+                    str(calc.get("doc_code") or ""),
+                    str(calc.get("article_number") or ""),
+                    str(calc.get("action") or ""),
+                )
+                if ck not in seen_penalty_keys:
+                    seen_penalty_keys.add(ck)
+                    graph_result["penalty_calculations"].append(calc)
+            for pv in sub_graph.get("provision_versions", []):
+                pk = (str(pv.get("doc_code") or ""), str(pv.get("article_number") or ""))
+                if pk not in seen_pv_keys:
+                    seen_pv_keys.add(pk)
+                    graph_result.setdefault("provision_versions", []).append(pv)
+            for n in (sub_graph.get("graph_view") or {}).get("nodes", []):
+                if n.get("id") not in existing_node_ids:
+                    existing_node_ids.add(n.get("id"))
+                    graph_result["graph_view"]["nodes"].append(n)
+            for e in (sub_graph.get("graph_view") or {}).get("edges", []):
+                ek = (e.get("source"), e.get("target"), e.get("label"))
+                if ek not in existing_edge_keys:
+                    existing_edge_keys.add(ek)
+                    graph_result["graph_view"]["edges"].append(e)
+
+        neural_context = (
+            "\n\n---\n\n".join(
+                [f"[{doc.metadata.get('doc_title', 'Luật')}] {doc.page_content[:2200]}" for doc in neural_docs[:6]]
+            )
+            if neural_docs
+            else neural_context
+        )
+        graph_result["rule_steps"].append({
+            "rule": "CRAG_MULTI_ACTION_DECOMPOSITION",
+            "basis": "Corrective RAG & Điều 3 Luật Xử lý vi phạm hành chính (xử phạt từng hành vi)",
+            "detail": f"Đã phân rã tình huống phức hợp thành {len(sub_queries)} hành vi độc lập ({'; '.join(sub_queries)}) để đối chiếu đầy đủ chế tài.",
+            "external": False,
+        })
+
     provision_context = [
         (
             f"[{version.get('doc_code')} Điều {version.get('article_number')} — "
@@ -4314,12 +4473,23 @@ def _prepare_retrieval_bundle(request: ChatRequest, *, force_live_llm: bool = Fa
             effective_date=effective_date,
         )
 
+    # Privacy Guard (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15): Ẩn danh PII trước khi đưa vào prompt LLM ngoại vi
+    pii_guard = redact_sensitive_pii(contextual_question)
+    safe_prompt_question = pii_guard["redacted_text"]
+    if pii_guard["redacted_count"] > 0:
+        graph_result["rule_steps"].append({
+            "rule": "PII_PRIVACY_GUARD_91_2025",
+            "basis": pii_guard["legal_basis"],
+            "detail": pii_guard["summary"],
+            "external": False,
+        })
+
     symbolic_facts_text = _format_symbolic_summary(graph_result, effective_date)
 
     hybrid_prompt_text = prompt_neuro_symbolic.format(
         symbolic_facts=symbolic_facts_text,
         neural_context=neural_context,
-        question=contextual_question,
+        question=safe_prompt_question,
     )
 
     naive_prompt_text = ""
@@ -4343,7 +4513,7 @@ def _prepare_retrieval_bundle(request: ChatRequest, *, force_live_llm: bool = Fa
         )
         naive_prompt_text = prompt_naive.format(
             neural_context=naive_context,
-            question=contextual_question,
+            question=safe_prompt_question,
         )
 
     sources = _collect_retrieval_sources(neural_docs, graph_result)
@@ -4395,6 +4565,8 @@ _RULE_LABELS_VI: dict[str, str] = {
     "HISTORICAL_VALIDITY_LOCK": "Hiệu lực văn bản theo thời điểm áp dụng",
     "INCREMENTAL_SUPERSEDED_PROVISION": "Quy định sửa đổi, bổ sung kế thừa",
     "PROHIBITIVE_ARTICLE_MAPPING": "Quy phạm nghiêm cấm",
+    "PII_PRIVACY_GUARD_91_2025": "Bảo vệ & ẩn danh dữ liệu cá nhân (Luật 91/2025/QH15)",
+    "CRAG_MULTI_ACTION_DECOMPOSITION": "Phân rã tình huống đa hành vi (Corrective RAG)",
 }
 
 _ACTION_KIND_LABELS_VI: dict[str, str] = {
@@ -4980,7 +5152,8 @@ async def analyze_evidence_endpoint(req: EvidenceRequest):
         extracted = (await asyncio.to_thread(_extract_sync)).strip()
         if _INJECTION_PATTERN.search(extracted):
             extracted = _INJECTION_PATTERN.sub("[CẢNH BÁO: Đã trung hòa chỉ thị khả nghi trong bằng chứng]", extracted)
-        safe_extracted = f"<untrusted_evidence_ocr>\n{extracted}\n</untrusted_evidence_ocr>"
+        pii_guard = redact_sensitive_pii(extracted)
+        safe_extracted = f"<untrusted_evidence_ocr>\n{pii_guard['redacted_text']}\n</untrusted_evidence_ocr>"
 
         ocr_words = re.findall(r"[a-zA-ZÀ-ỹ]{2,}", extracted)
         detected_facts = analyze_question(extracted) if extracted else analyze_question("")
@@ -5001,6 +5174,7 @@ async def analyze_evidence_endpoint(req: EvidenceRequest):
             "is_valid_evidence": is_valid_evidence,
             "rejection_reason": rejection_reason,
             "facts": detected_facts.to_dict(),
+            "pii_protection": {k: v for k, v in pii_guard.items() if k != "redacted_text"},
         }
 
 
@@ -5657,9 +5831,38 @@ def submit_contact_inquiry_endpoint(request: ContactInquiryRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/agent/tools", response_model=AgentToolsManifestResponse)
+def agent_tools_manifest_endpoint():
+    """Trả về đặc tả công cụ chuẩn MCP & OpenAI/Gemini Function Calling cho AI Agent bên ngoài."""
+    auth_required = bool(_API_KEY and not _API_KEY.startswith("replace-with-"))
+    return {
+        "service": "LexIT Neuro-Symbolic Legal AI",
+        "version": app.version,
+        "mcp_protocol_version": MCP_PROTOCOL_VERSION,
+        "mcp_stdio_command": ["python", "backend/mcp_server.py"],
+        "authentication": {
+            "required": auth_required,
+            "headers": ["X-API-Key", "Authorization: Bearer <token>"],
+        },
+        "total_tools": len(AGENTIC_TOOLS_CATALOG),
+        "tools": build_mcp_tools_list(),
+        "catalog": AGENTIC_TOOLS_CATALOG,
+        "openai_functions": build_openai_function_schemas(),
+    }
+
+
+@app.post("/agent/pii-redact", response_model=PiiRedactionResponse)
+def agent_pii_redact_endpoint(request: PiiRedactionRequest):
+    """Ẩn danh tất định thông tin định danh cá nhân (PII) tuân thủ Luật 91/2025/QH15."""
+    cleaned = request.text.strip()
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Văn bản đầu vào không được để trống.")
+    return redact_sensitive_pii(request.text)
+
+
 if __name__ == "__main__":
     import uvicorn
 
-    bind_host = os.getenv("BACKEND_HOST", "0.0.0.0").strip() or "0.0.0.0"
+    bind_host = os.getenv("BACKEND_HOST", "127.0.0.1").strip() or "127.0.0.1"
     bind_port = int(os.getenv("BACKEND_PORT", "8000"))
     uvicorn.run("main:app", host=bind_host, port=bind_port, reload=True, app_dir=str(_BACKEND_DIR))

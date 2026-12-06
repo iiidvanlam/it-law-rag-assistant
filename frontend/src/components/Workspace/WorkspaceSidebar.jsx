@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BarChart3,
   Bell,
   BookOpen,
   ChevronLeft,
@@ -21,7 +20,6 @@ import {
   Sparkles,
   Trash2,
   User,
-  Wifi,
 } from 'lucide-react';
 import { UserAvatar } from '../Common/UserAvatar';
 
@@ -30,7 +28,6 @@ export function WorkspaceSidebar({
   onCloseSidebar,
   activePage,
   currentUser,
-  backendStatus,
   conversations,
   activeConvId,
   historySearch,
@@ -48,8 +45,6 @@ export function WorkspaceSidebar({
   onNavigate,
   onOpenDrafting,
   onOpenCompliance,
-  onOpenBenchmark,
-  onOpenServerConfig,
   onLogout,
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -125,10 +120,6 @@ export function WorkspaceSidebar({
           <UserAvatar user={currentUser} className="lx-ws-avatar-sm" />
           <div className="lx-ws-account-meta">
             <strong>{currentUser?.full_name || 'Thành viên LexIT'}</strong>
-            <span>
-              <i className={`lx-ws-dot ${backendStatus?.pgvector ? 'online' : 'offline'}`} />
-              {backendStatus?.pgvector ? 'PGVector Sẵn sàng' : 'Đang đồng bộ DB'}
-            </span>
           </div>
         </div>
         <button
@@ -344,30 +335,6 @@ export function WorkspaceSidebar({
               <Clock size={15} />
               <span>Lịch sử hoạt động</span>
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setSettingsOpen(false);
-                onOpenBenchmark();
-              }}
-            >
-              <BarChart3 size={15} />
-              <span>Kiểm chứng 40 ca</span>
-            </button>
-            {onOpenServerConfig && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setSettingsOpen(false);
-                  onOpenServerConfig();
-                }}
-              >
-                <Wifi size={15} />
-                <span>Máy chủ API</span>
-              </button>
-            )}
             <button
               type="button"
               role="menuitem"

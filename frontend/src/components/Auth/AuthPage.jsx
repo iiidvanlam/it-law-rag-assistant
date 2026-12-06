@@ -15,7 +15,6 @@ export function AuthPage({
   onChangeMode,
   onClose,
   onAuthComplete,
-  onOpenServerConfig,
   apiBaseUrl,
   apiHeaders,
   currentUser,
@@ -299,7 +298,6 @@ export function AuthPage({
                     onEndLoading={handleEndLoading}
                     onAuthSuccess={handleGoogleSuccess}
                     onError={setErrorMsg}
-                    onOpenServerConfig={onOpenServerConfig}
                   />
                   <p className="lexit-auth-divider">hoặc bằng cách nhập các thông tin sau:</p>
                 </>
@@ -360,15 +358,6 @@ export function AuthPage({
 
         <footer className="lexit-auth-page-footer">
           <span>LexIT Neuro-Symbolic Legal AI • Xác thực Email OTP & Google OAuth 2.0</span>
-          {onOpenServerConfig && (
-            <button
-              type="button"
-              className="lexit-auth-server-link"
-              onClick={onOpenServerConfig}
-            >
-              Cấu hình máy chủ API ({apiBaseUrl})
-            </button>
-          )}
         </footer>
       </div>
     </div>

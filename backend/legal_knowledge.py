@@ -119,9 +119,7 @@ def content_hash(text: str) -> str:
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
-compute_content_hash = content_hash
 chunk_hash = content_hash
-compute_chunk_hash = content_hash
 
 
 def compute_index_fingerprint(

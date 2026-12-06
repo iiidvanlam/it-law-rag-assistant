@@ -33,7 +33,6 @@ export function GoogleAuthSlot({
   onEndLoading,
   onAuthSuccess,
   onError,
-  onOpenServerConfig,
 }) {
   const envGoogleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
   const [googleClientId, setGoogleClientId] = useState(envGoogleClientId);
@@ -183,21 +182,8 @@ export function GoogleAuthSlot({
                   Chạy <code>python main.py</code> trong thư mục <code>backend/</code> (và bật{' '}
                   <strong>Docker Desktop</strong> chạy <code>docker compose up -d</code> cho PostgreSQL).
                 </li>
-                <li>
-                  Máy ảo Android dùng <code>http://10.0.2.2:8000</code>; điện thoại thật dùng{' '}
-                  <code>http://&lt;IP-WiFi&gt;:8000</code> (hoặc <code>http://127.0.0.1:8000</code> khi cắm cáp USB).
-                </li>
               </ol>
               <div className="lexit-auth-guide-actions">
-                {onOpenServerConfig && (
-                  <button
-                    type="button"
-                    className="lexit-auth-guide-btn primary"
-                    onClick={onOpenServerConfig}
-                  >
-                    Đổi máy chủ API
-                  </button>
-                )}
                 <button
                   type="button"
                   className="lexit-auth-guide-btn"
@@ -223,8 +209,8 @@ export function GoogleAuthSlot({
                   OAuth Web Client).
                 </li>
                 <li>
-                  Thêm cả <code>http://localhost:5173</code> (Web) và <code>http://localhost</code>{' '}
-                  (App Android) vào <em>Authorized JavaScript origins</em> rồi khởi động lại backend.
+                  Thêm <code>http://localhost:5173</code> và <code>http://127.0.0.1:5173</code> vào{' '}
+                  <em>Authorized JavaScript origins</em> rồi khởi động lại backend.
                 </li>
               </ol>
             </>

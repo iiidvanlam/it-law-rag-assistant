@@ -132,6 +132,43 @@ class LegalParserMetadataTests(unittest.TestCase):
         # 5. Preserve temporal validity filter is_effective_on()
         self.assertGreaterEqual(main_src.count("is_effective_on("), 5)
 
+    def test_2025_2026_digital_transformation_and_related_laws_registered(self):
+        import main
+        from legal_rules import VALID_DOC_CODES, analyze_question
+
+        expected_laws = {
+            "148/2025/QH15": ("luat-148-2025-qh15.docx", "2026-07-01"),
+            "131/2025/QH15": ("luat-131-2025-qh15.txt", "2026-04-01"),
+            "07/2017/QH14": ("luat-07-2017-qh14.pdf", "2018-07-01"),
+            "115/2025/QH15": ("luat-115-2025-qh15.pdf", "2026-04-01"),
+            "75/2025/QH15": ("luat-75-2025-qh15.docx", "2026-01-01"),
+            "126/2025/QH15": ("luat-126-2025-qh15.pdf", "2026-07-01"),
+            "117/2025/QH15": ("luat-117-2025-qh15.docx", "2026-03-01"),
+            "01/2026/QH16": ("luat-01-2026-qh16.docx", "2026-09-01"),
+            "49/2010/QH12": ("luat-49-2010-qh12.txt", "2011-01-01"),
+            "26/2023/QH15": ("luat-26-2023-qh15.txt", "2024-07-01"),
+            "15/2012/QH13": ("vbhn-luat-15-2012-qh13.docx", "2013-07-01"),
+        }
+        for code, (filename, eff_from) in expected_laws.items():
+            info = identify_document_by_name(filename)
+            self.assertIsNotNone(info, f"Missing registry match for {filename}")
+            self.assertEqual(info["code"], code)
+            self.assertEqual(info.get("effective_from"), eff_from)
+            self.assertIn(code, VALID_DOC_CODES)
+
+        for current_code in ("148/2025/QH15", "131/2025/QH15", "115/2025/QH15", "75/2025/QH15", "126/2025/QH15", "117/2025/QH15", "01/2026/QH16", "26/2023/QH15"):
+            self.assertIn(current_code, main._CURRENT_DOC_CODES)
+
+        facts_cds = analyze_question("Luật Chuyển đổi số quy định những hành vi nào bị nghiêm cấm?")
+        self.assertIn("148/2025/QH15", facts_cds.doc_hints)
+        self.assertEqual(facts_cds.invalid_docs, [])
+
+        facts_tctt = analyze_question("Luật Tiếp cận thông tin 2026 hiệu lực từ khi nào?")
+        self.assertIn("01/2026/QH16", facts_tctt.doc_hints)
+
+        facts_cc = analyze_question("Luật Căn cước 2023 quy định về định danh điện tử như thế nào?")
+        self.assertIn("26/2023/QH15", facts_cc.doc_hints)
+
 
 if __name__ == "__main__":
     unittest.main()
