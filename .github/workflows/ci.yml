@@ -13,6 +13,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - name: Install Tesseract OCR (Vietnamese)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie
       - run: python -m pip install -r backend/requirements.txt
       - run: python -m pip install ruff
       - run: ruff check --select F backend

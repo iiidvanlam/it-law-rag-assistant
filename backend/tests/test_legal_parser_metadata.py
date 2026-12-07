@@ -2,6 +2,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -168,6 +169,42 @@ class LegalParserMetadataTests(unittest.TestCase):
 
         facts_cc = analyze_question("Luật Căn cước 2023 quy định về định danh điện tử như thế nào?")
         self.assertIn("26/2023/QH15", facts_cc.doc_hints)
+
+    def test_read_pages_docx_falls_back_to_word_xml_on_linux_opc_keyerror(self):
+        import legal_parser
+
+        data_dir = Path(__file__).resolve().parents[2] / "data"
+        required_files = ["174-2026-ndcp.docx", "330-2026-ndcp.docx"]
+        if not all((data_dir / fn).exists() for fn in required_files):
+            self.skipTest("Bỏ qua test vì thiếu tệp nhị phân trong data/")
+
+        with patch.object(
+            legal_parser,
+            "WordDocument",
+            side_effect=KeyError("There is no item named 'docProps/app.xml' in the archive"),
+        ):
+            pages = legal_parser._read_pages(data_dir / "174-2026-ndcp.docx")
+            self.assertTrue(pages and len(pages[0]) > 5000)
+            documents = {
+                doc.code: doc
+                for doc in load_corpus(
+                    data_dir,
+                    only_sources={"174-2026-ndcp.docx", "330-2026-ndcp.docx"},
+                )
+            }
+
+        self.assertEqual(len(documents["174/2026/NĐ-CP"].articles), 117)
+        self.assertEqual(len(documents["330/2026/NĐ-CP"].articles), 82)
+        article_174 = next(a for a in documents["174/2026/NĐ-CP"].articles if a.number == 95)
+        article_330 = next(a for a in documents["330/2026/NĐ-CP"].articles if a.number == 50)
+        self.assertEqual(
+            (article_174.clauses[0].fine_min, article_174.clauses[0].fine_max),
+            (20_000_000, 30_000_000),
+        )
+        self.assertEqual(
+            (article_330.clauses[1].fine_min, article_330.clauses[1].fine_max),
+            (30_000_000, 50_000_000),
+        )
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
 
 import psycopg2
 from sqlalchemy import create_engine

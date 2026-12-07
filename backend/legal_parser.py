@@ -23,6 +23,8 @@ import re
 import shutil
 import sys
 import unicodedata
+import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -897,6 +899,46 @@ def _read_image_file(image_path: Path, use_cache: bool = True) -> list[str]:
         raise RuntimeError(f"OCR ảnh thất bại cho {image_path.name}: {exc}") from exc
 
 
+def _read_docx_xml_fallback(path: Path) -> str:
+    """Đọc trực tiếp word/document.xml từ tệp .docx (phòng lỗi OPC path backslash trên Linux)."""
+    w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    p_tag = f"{w_ns}p"
+    t_tag = f"{w_ns}t"
+    tbl_tag = f"{w_ns}tbl"
+    tr_tag = f"{w_ns}tr"
+    tc_tag = f"{w_ns}tc"
+    body_tag = f"{w_ns}body"
+
+    with zipfile.ZipFile(path) as archive:
+        xml_bytes = archive.read("word/document.xml")
+
+    root = ET.fromstring(xml_bytes)
+    body = root.find(body_tag)
+    container = body if body is not None else root
+    parts: list[str] = []
+
+    for child in container:
+        if child.tag == p_tag:
+            text = "".join(node.text or "" for node in child.iter(t_tag)).strip()
+            if text:
+                parts.append(text)
+        elif child.tag == tbl_tag:
+            for row in child.findall(tr_tag):
+                cells = [
+                    "".join(node.text or "" for node in cell.iter(t_tag)).strip()
+                    for cell in row.findall(tc_tag)
+                ]
+                parts.append(" | ".join(cells))
+
+    if not parts:
+        for para in root.iter(p_tag):
+            text = "".join(node.text or "" for node in para.iter(t_tag)).strip()
+            if text:
+                parts.append(text)
+
+    return "\n".join(parts)
+
+
 def _read_pages(
     path: Path, max_pages: int | None = None, use_cache: bool = True
 ) -> list[str]:
@@ -908,14 +950,17 @@ def _read_pages(
     if suffix in {".txt", ".md"}:
         return [normalize_text(path.read_text(encoding="utf-8-sig", errors="replace"))]
     if suffix == ".docx":
-        if WordDocument is None:
-            raise RuntimeError("Thiếu python-docx; cài bằng: python -m pip install python-docx")
-        document = WordDocument(str(path))
-        parts = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
-        for table in document.tables:
-            for row in table.rows:
-                parts.append(" | ".join(cell.text.strip() for cell in row.cells))
-        return [normalize_text("\n".join(parts))]
+        if WordDocument is not None:
+            try:
+                document = WordDocument(str(path))
+                parts = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+                for table in document.tables:
+                    for row in table.rows:
+                        parts.append(" | ".join(cell.text.strip() for cell in row.cells))
+                return [normalize_text("\n".join(parts))]
+            except Exception:
+                pass
+        return [normalize_text(_read_docx_xml_fallback(path))]
     return []
 
 

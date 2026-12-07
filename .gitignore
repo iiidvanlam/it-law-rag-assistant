@@ -19,7 +19,10 @@ frontend/.env
 # Logs & Bộ nhớ đệm OCR & Context dumps
 *.log
 .DS_Store
-data/.ocr_cache/
+data/.ocr_cache/*
+!data/.ocr_cache/ocr.5a4e726a2e39e874.json
+!data/.ocr_cache/ocr.949b76446e6a2230.json
+!data/.ocr_cache/ocr.4060411d3cab7740.json
 data/.users_store.json
 data/.conversations_store.json
 data/.inquiries_store.json
