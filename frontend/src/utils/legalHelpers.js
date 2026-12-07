@@ -372,3 +372,9 @@ export function formatSpeechErrorMessage(errorCode = '') {
   }
   return 'Không thể thu âm giọng nói lúc này. Vui lòng nhập câu hỏi bằng bàn phím.';
 }
+
+export function countComposerWords(text = '') {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).filter(Boolean).length;
+}

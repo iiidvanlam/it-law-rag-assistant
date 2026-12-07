@@ -90,6 +90,7 @@ export function ComplianceReviewModal({
   const [subject, setSubject] = useState('ORGANIZATION');
   const [asOfDate, setAsOfDate] = useState(defaultAsOfDate || '');
   const [docText, setDocText] = useState(SAMPLE_POLICY_TEXT);
+  const [internalPolicyText, setInternalPolicyText] = useState('');
   const [uploadedFile, setUploadedFile] = useState(null);
   const [useLlm, setUseLlm] = useState(false);
 
@@ -154,6 +155,7 @@ export function ComplianceReviewModal({
           subject,
           as_of_date: asOfDate || null,
           use_llm: useLlm,
+          internal_policy_text: internalPolicyText.trim() || null,
         },
         { headers: getAuthHeaders(apiHeaders, userToken) }
       );
@@ -187,7 +189,7 @@ export function ComplianceReviewModal({
             </div>
             <div>
               <h3>Rà soát Tuân thủ Hợp đồng & Chính sách CNTT</h3>
-              <p>Đối chiếu 8 chốt chặn luật định (Luật 91/2025, NĐ 13/2023, NĐ 356/2025, Luật 20/2023, NĐ 174 & NĐ 330/2026)</p>
+              <p>Đối chiếu đồng thời 8 chốt chặn luật CNTT Việt Nam (Luật 91/2025, NĐ 13/2023, NĐ 174 & NĐ 330/2026) và Quy chế CNTT nội bộ doanh nghiệp</p>
             </div>
           </div>
           <button
@@ -266,6 +268,19 @@ export function ComplianceReviewModal({
             )}
           </div>
 
+          <div className="form-field">
+            <label htmlFor="comp-internal-policy">
+              Quy chế / Tiêu chuẩn CNTT nội bộ doanh nghiệp (tuỳ chọn — mỗi yêu cầu một dòng)
+            </label>
+            <textarea
+              id="comp-internal-policy"
+              rows={3}
+              value={internalPolicyText}
+              onChange={(e) => setInternalPolicyText(e.target.value)}
+              placeholder="VD:&#10;1. Lưu trữ nhật ký hệ thống tối thiểu 12 tháng tại Việt Nam&#10;2. Bắt buộc mã hóa cơ sở dữ liệu khách hàng bằng chuẩn AES-256"
+            />
+          </div>
+
           <div className="workspace-modal-actions between">
             <label className="inline-checkbox">
               <input
@@ -309,6 +324,11 @@ export function ComplianceReviewModal({
                       Đã ẩn danh PII: {report.pii_protection.redacted_count}
                     </span>
                   )}
+                  {report.internal_rules_evaluated > 0 && (
+                    <span className="count-pill internal">
+                      Quy chế nội bộ: {report.internal_rules_evaluated}
+                    </span>
+                  )}
                 </div>
                 <p>{report.summary}</p>
                 {report.llm_advisory && <p className="llm-note">{report.llm_advisory}</p>}
@@ -345,6 +365,9 @@ export function ComplianceReviewModal({
                       {item.status}
                     </span>
                     <strong>{item.title}</strong>
+                    {item.is_internal_rule && (
+                      <span className="finding-internal-badge">Nội bộ</span>
+                    )}
                     <span className="finding-statute">{item.referenced_statute}</span>
                   </div>
                   <div className="finding-basis">

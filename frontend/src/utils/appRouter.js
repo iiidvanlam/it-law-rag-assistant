@@ -28,6 +28,9 @@ export function parseAppRoute(pathname = '/', search = '') {
   if (cleanPath === '/assistant/legal-document') {
     return { shell: 'workspace', page: 'legal-document', path: '/assistant/legal-document', next: '' };
   }
+  if (cleanPath === '/assistant/it-procedures') {
+    return { shell: 'workspace', page: 'it-procedures', path: '/assistant/it-procedures', next: '' };
+  }
   if (cleanPath === '/assistant/judgement' || cleanPath === '/assistant/precedents') {
     return { shell: 'workspace', page: 'judgement', path: '/assistant/judgement', next: '' };
   }

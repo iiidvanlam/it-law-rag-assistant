@@ -6,6 +6,9 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   Loader2,
@@ -48,6 +51,7 @@ export function LegalUpdatePage({
 }) {
   const [updates, setUpdates] = useState([]);
   const [evaluatedAsOf, setEvaluatedAsOf] = useState(defaultAsOfDate || '2026-11-19');
+  const [expandedBriefCode, setExpandedBriefCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -188,6 +192,22 @@ export function LegalUpdatePage({
                     </span>
                   </div>
 
+                  {u.executive_summary && (
+                    <div className="lx-doc-brief-box">
+                      <p className="lx-doc-brief-summary">{u.executive_summary}</p>
+                      {expandedBriefCode === u.doc_code && u.compliance_highlights?.length > 0 && (
+                        <ul className="lx-doc-brief-list">
+                          {u.compliance_highlights.map((hl, hIdx) => (
+                            <li key={hIdx}>
+                              <CheckCircle2 size={13} aria-hidden="true" />
+                              <span>{hl}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
                   {u.related_documents?.length > 0 && (
                     <div className="lx-update-related">
                       <span>Liên quan:</span>
@@ -210,6 +230,27 @@ export function LegalUpdatePage({
                       <MessageSquare size={13} />
                       <span>Phân tích điểm mới</span>
                     </button>
+                    {u.compliance_highlights?.length > 0 && (
+                      <button
+                        type="button"
+                        className="lx-ws-action-chip"
+                        onClick={() =>
+                          setExpandedBriefCode((prev) => (prev === u.doc_code ? '' : u.doc_code))
+                        }
+                        aria-expanded={expandedBriefCode === u.doc_code}
+                      >
+                        {expandedBriefCode === u.doc_code ? (
+                          <ChevronUp size={13} />
+                        ) : (
+                          <ChevronDown size={13} />
+                        )}
+                        <span>
+                          {expandedBriefCode === u.doc_code
+                            ? 'Ẩn nghĩa vụ tuân thủ'
+                            : 'Tóm tắt trọng tâm'}
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="lx-ws-action-chip"

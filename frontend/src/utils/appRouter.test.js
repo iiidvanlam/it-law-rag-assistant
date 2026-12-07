@@ -30,6 +30,12 @@ test('parseAppRoute resolves landing, auth, workspace, and profile shells accura
   assert.equal(parseAppRoute('/assistant/lexit/new').page, 'chat');
   assert.equal(parseAppRoute('/assistant/lexgpt/new').page, 'chat');
   assert.equal(parseAppRoute('/assistant/legal-document').page, 'legal-document');
+  assert.deepEqual(parseAppRoute('/assistant/it-procedures'), {
+    shell: 'workspace',
+    page: 'it-procedures',
+    path: '/assistant/it-procedures',
+    next: '',
+  });
   assert.equal(parseAppRoute('/assistant/judgement').page, 'judgement');
   assert.equal(parseAppRoute('/assistant/legal-update').page, 'legal-update');
   assert.equal(parseAppRoute('/profile/info').page, 'info');

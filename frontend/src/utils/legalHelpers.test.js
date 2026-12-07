@@ -18,6 +18,7 @@ import {
   formatApiErrorMessage,
   getSpeechRecognitionConstructor,
   formatSpeechErrorMessage,
+  countComposerWords,
 } from './legalHelpers.js';
 
 test('parseStatuteTarget extracts docCode and articleNumber from STATUTE source_id', () => {
@@ -343,4 +344,11 @@ test('formatSpeechErrorMessage returns user-friendly Vietnamese guidance and ign
   assert.match(formatSpeechErrorMessage('no-speech'), /giọng nói/i);
   assert.match(formatSpeechErrorMessage('network'), /kết nối|mạng/i);
   assert.ok(formatSpeechErrorMessage('unknown-err').length > 0);
+});
+
+test('countComposerWords counts words accurately for empty, Vietnamese, and multiline text', () => {
+  assert.equal(countComposerWords(''), 0);
+  assert.equal(countComposerWords('   \n\t  '), 0);
+  assert.equal(countComposerWords('Luật Bảo vệ dữ liệu cá nhân 2025'), 8);
+  assert.equal(countComposerWords('Điều 23\nNghị định 13/2023/NĐ-CP'), 5);
 });

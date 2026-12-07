@@ -8,6 +8,7 @@ import {
   Copy, Check,
   Paperclip,
   Mic, MicOff, Volume2, VolumeX, Eye,
+  Globe, ThumbsUp, ThumbsDown,
 } from 'lucide-react';
 import './App.css';
 import './components/Workspace/WorkspaceShell.css';
@@ -35,6 +36,7 @@ import {
   extractBase64FromDataUrl,
   formatSpeechErrorMessage,
   getSpeechRecognitionConstructor,
+  countComposerWords,
 } from './utils/legalHelpers';
 
 const HomePage = lazy(() =>
@@ -52,6 +54,11 @@ const WorkspaceSidebar = lazy(() =>
 const LegalDocumentSearchPage = lazy(() =>
   import('./components/Workspace/LegalDocumentSearchPage').then((m) => ({
     default: m.LegalDocumentSearchPage,
+  }))
+);
+const ITProceduresPage = lazy(() =>
+  import('./components/Workspace/ITProceduresPage').then((m) => ({
+    default: m.ITProceduresPage,
   }))
 );
 const PrecedentSearchPage = lazy(() =>
@@ -240,6 +247,9 @@ function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [currentSymbolicData, setCurrentSymbolicData] = useState(null);
   const [copiedMsgIdx, setCopiedMsgIdx] = useState(null);
+  const [responseLanguage, setResponseLanguage] = useState('vi');
+  const [messageFeedback, setMessageFeedback] = useState({});
+  const composerWordCount = useMemo(() => countComposerWords(input), [input]);
 
   // Bằng chứng Ảnh chụp màn hình / PDF đính kèm (OCR & Vision Evidence)
   const [evidenceAttachment, setEvidenceAttachment] = useState(null);
@@ -756,6 +766,7 @@ function App() {
           as_of_date: asOfDateToSend,
           comparison_mode: false,
           history: historyPayload,
+          response_language: responseLanguage,
         }),
       });
 
@@ -923,6 +934,7 @@ function App() {
               as_of_date: asOfDateToSend,
               comparison_mode: false,
               history: historyPayload,
+              response_language: responseLanguage,
             }),
           });
           if (fallbackRes.ok) {
@@ -1190,6 +1202,16 @@ function App() {
               onAskAboutDocument={askInWorkspaceChat}
             />
           </Suspense>
+        ) : appRoute.page === 'it-procedures' ? (
+          <Suspense fallback={<ShellSuspenseFallback />}>
+            <ITProceduresPage
+              apiBaseUrl={API_BASE_URL}
+              apiHeaders={API_HEADERS}
+              defaultAsOfDate="2026-11-19"
+              onOpenArticleDetail={openArticleDetail}
+              onAskAboutProcedure={askInWorkspaceChat}
+            />
+          </Suspense>
         ) : appRoute.page === 'judgement' ? (
           <Suspense fallback={<ShellSuspenseFallback />}>
             <PrecedentSearchPage
@@ -1343,6 +1365,47 @@ function App() {
                                   {speakingMsgIdx === index ? <VolumeX size={14} /> : <Volume2 size={14} />}
                                   <span>{speakingMsgIdx === index ? 'Dừng đọc' : 'Nghe đọc'}</span>
                                 </button>
+
+                                {!msg.streaming && (
+                                  <div className="msg-feedback-group" role="group" aria-label="Đánh giá câu trả lời">
+                                    <button
+                                      type="button"
+                                      className={`msg-action-btn msg-feedback-btn ${
+                                        messageFeedback[msg.id || index] === 'up' ? 'active-up' : ''
+                                      }`}
+                                      onClick={() => {
+                                        const fbKey = msg.id || index;
+                                        setMessageFeedback((prev) => ({
+                                          ...prev,
+                                          [fbKey]: prev[fbKey] === 'up' ? null : 'up',
+                                        }));
+                                      }}
+                                      aria-label="Câu trả lời hữu ích"
+                                      aria-pressed={messageFeedback[msg.id || index] === 'up'}
+                                      title="Câu trả lời hữu ích"
+                                    >
+                                      <ThumbsUp size={13} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`msg-action-btn msg-feedback-btn ${
+                                        messageFeedback[msg.id || index] === 'down' ? 'active-down' : ''
+                                      }`}
+                                      onClick={() => {
+                                        const fbKey = msg.id || index;
+                                        setMessageFeedback((prev) => ({
+                                          ...prev,
+                                          [fbKey]: prev[fbKey] === 'down' ? null : 'down',
+                                        }));
+                                      }}
+                                      aria-label="Câu trả lời cần cải thiện"
+                                      aria-pressed={messageFeedback[msg.id || index] === 'down'}
+                                      title="Cần cải thiện"
+                                    >
+                                      <ThumbsDown size={13} />
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             )}
 
@@ -1483,9 +1546,27 @@ function App() {
                               : 'Đính kèm Bằng chứng (Ảnh/PDF)'}
                         </span>
                       </button>
+
+                      <button
+                        type="button"
+                        className={`composer-chip ${responseLanguage === 'en' ? 'active' : ''}`}
+                        onClick={() => setResponseLanguage((prev) => (prev === 'vi' ? 'en' : 'vi'))}
+                        disabled={isLoading}
+                        aria-pressed={responseLanguage === 'en'}
+                        title="Chuyển đổi ngôn ngữ phản hồi pháp lý CNTT giữa Tiếng Việt và Tiếng Anh"
+                      >
+                        <Globe size={13} />
+                        <span>{responseLanguage === 'en' ? 'Ngôn ngữ: English' : 'Ngôn ngữ: Tiếng Việt'}</span>
+                      </button>
                     </div>
 
                     <div className="composer-right-controls">
+                      <span
+                        className={`composer-word-counter ${composerWordCount > 500 ? 'over-limit' : ''}`}
+                        aria-live="polite"
+                      >
+                        {composerWordCount}/500 từ
+                      </span>
                       {speechSupported && (
                         <button
                           type="button"

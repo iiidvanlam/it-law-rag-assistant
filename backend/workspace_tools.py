@@ -1685,6 +1685,73 @@ def _segment_contract_clauses(cleaned_text: str) -> list[dict[str, str]]:
     return clauses
 
 
+_INTERNAL_RULE_STOPWORDS = frozenset({
+    "va", "cua", "cac", "cho", "voi", "tai", "bang", "theo", "trong", "khong",
+    "duoc", "phai", "bat", "buoc", "cac", "nhung", "tu", "den", "la", "co",
+    "de", "ve", "neu", "khi", "hoac", "hay", "tren", "duoi", "sau", "truoc",
+    "lien", "sdt", "email", "cccd", "stk", "dpo", "ben", "quy", "dinh", "dieu",
+})
+
+
+def _parse_internal_policy_rules(redacted_policy_text: str) -> list[str]:
+    """Tách văn bản quy chế CNTT nội bộ (đã ẩn danh PII) thành tối đa 10 tiêu chí rà soát."""
+    if not redacted_policy_text or not redacted_policy_text.strip():
+        return []
+    raw_chunks = re.split(r"[\r\n;]+", redacted_policy_text)
+    rules: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_chunks:
+        cleaned = re.sub(r"^\s*(?:[-•*+]|\d+[.)]|(?:quy\s+tắc|tiêu\s+chí|mục|yêu\s+cầu)\s*\d*\s*[:.)-]?)\s*", "", raw.strip(), flags=re.IGNORECASE)
+        cleaned = " ".join(cleaned.split()).strip(" .;")
+        if len(cleaned) < 8:
+            continue
+        key = _strip_accents_lower(cleaned)
+        if key in seen:
+            continue
+        seen.add(key)
+        rules.append(cleaned)
+        if len(rules) >= 10:
+            break
+    return rules
+
+
+def _extract_token_sequence(text: str) -> list[str]:
+    without_placeholders = re.sub(r"\[[^\]]+\]", " ", text or "")
+    norm = _strip_accents_lower(without_placeholders)
+    return [tok for tok in re.findall(r"[a-z0-9]{2,}", norm) if tok not in _INTERNAL_RULE_STOPWORDS]
+
+
+def _extract_significant_tokens(text: str) -> list[str]:
+    return list(dict.fromkeys(_extract_token_sequence(text)))
+
+
+def _merge_pii_guards(primary: dict[str, Any], secondary: dict[str, Any] | None) -> dict[str, Any]:
+    if not secondary or int(secondary.get("redacted_count") or 0) <= 0:
+        return primary
+    counts = dict(primary.get("counts_by_type") or {})
+    for k, v in (secondary.get("counts_by_type") or {}).items():
+        counts[k] = int(counts.get(k, 0)) + int(v or 0)
+    total = sum(counts.values())
+    labels_vi = {
+        "email": "Email",
+        "cccd": "CCCD/CMND",
+        "bank_account": "STK/Thẻ ngân hàng",
+        "phone": "Số điện thoại",
+    }
+    detail_parts = [f"{cnt} {labels_vi.get(k, k)}" for k, cnt in counts.items()]
+    return {
+        "redacted_count": total,
+        "counts_by_type": counts,
+        "redacted_types": list(counts.keys()),
+        "legal_basis": primary.get("legal_basis") or "Điều 8 & Điều 9 Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15",
+        "summary": (
+            f"Đã tự động ẩn danh {total} thông tin định danh cá nhân ({', '.join(detail_parts)}) trước khi xử lý AI."
+            if total > 0
+            else primary.get("summary")
+        ),
+    }
+
+
 def review_it_compliance_document(
     document_text: str,
     doc_type: str = "PRIVACY_POLICY",
@@ -1694,8 +1761,9 @@ def review_it_compliance_document(
     penalty_lookup: dict[tuple[str, str], dict[str, Any]] | None = None,
     llm: Any = None,
     use_llm: bool = False,
+    internal_policy_text: str | None = None,
 ) -> dict[str, Any]:
-    """Rà soát tuân thủ văn bản CNTT 3 tầng: Bóc tách điều khoản + Ẩn danh PII -> Đối soát luật định -> Sinh Redline."""
+    """Rà soát tuân thủ văn bản CNTT 3 tầng: Bóc tách điều khoản + Ẩn danh PII -> Đối soát luật định & quy chế nội bộ -> Sinh Redline."""
     cleaned_text = normalize_text(document_text)
     if len(cleaned_text) < 15:
         raise ValueError("Nội dung tài liệu quá ngắn để rà soát (cần tối thiểu 15 ký tự).")
@@ -1703,6 +1771,13 @@ def review_it_compliance_document(
     pii_guard = redact_sensitive_pii(cleaned_text)
     redacted_text = pii_guard["redacted_text"]
     pii_protection = {k: v for k, v in pii_guard.items() if k != "redacted_text"}
+
+    internal_rules: list[str] = []
+    if internal_policy_text and internal_policy_text.strip():
+        cleaned_internal = normalize_text(internal_policy_text)
+        internal_pii_guard = redact_sensitive_pii(cleaned_internal)
+        pii_protection = _merge_pii_guards(pii_protection, internal_pii_guard)
+        internal_rules = _parse_internal_policy_rules(internal_pii_guard["redacted_text"])
 
     eval_date = parse_as_of(as_of)
     use_2026 = eval_date >= date(2026, 7, 1)
@@ -1811,9 +1886,108 @@ def review_it_compliance_document(
             "redline": redline_info,
             "penalty_reference": penalty_summary,
             "calculated_penalty": calculated_penalty,
+            "is_internal_rule": False,
         })
 
-    compliance_score = round(score_sum / len(_IT_COMPLIANCE_RULES))
+    # Đối soát đồng thời các tiêu chí Quy chế / Chính sách CNTT Nội bộ Doanh nghiệp (chuẩn LEXcentra)
+    doc_seq = _extract_token_sequence(redacted_text)
+    doc_token_set = set(doc_seq)
+    doc_bigrams = set(zip(doc_seq, doc_seq[1:]))
+    clause_token_sets = [set(_extract_token_sequence(cl["text"])) for cl in segmented_clauses]
+    for idx, rule_text in enumerate(internal_rules, start=1):
+        rule_id = f"INTERNAL-{idx:02d}"
+        rule_seq = _extract_token_sequence(rule_text)
+        rule_tokens = list(dict.fromkeys(rule_seq))
+        matched_tokens = [tok for tok in rule_tokens if tok in doc_token_set]
+        token_cov = (len(matched_tokens) / len(rule_tokens)) if rule_tokens else 0.0
+        rule_bigrams = list(dict.fromkeys(zip(rule_seq, rule_seq[1:])))
+        bigram_cov = (
+            sum(1 for bg in rule_bigrams if bg in doc_bigrams) / len(rule_bigrams)
+            if rule_bigrams
+            else token_cov
+        )
+        coverage = 0.35 * token_cov + 0.65 * bigram_cov
+        numeric_standards = [tok for tok in rule_tokens if any(ch.isdigit() for ch in tok)]
+        if numeric_standards and not any(tok in doc_token_set for tok in numeric_standards):
+            coverage = min(coverage, 0.25)
+
+        if coverage >= 0.6:
+            status = "PASS"
+            points = 100
+        elif coverage >= 0.3:
+            status = "PARTIAL"
+            points = 55
+        else:
+            status = "MISSING"
+            points = 0
+        score_sum += points
+
+        matched_clause_ref = None
+        matched_excerpt = None
+        if matched_tokens and status != "MISSING":
+            best_hits = 0
+            best_clause = None
+            for cl, cl_tokens in zip(segmented_clauses, clause_token_sets):
+                hits = sum(1 for tok in matched_tokens if tok in cl_tokens)
+                if hits > best_hits:
+                    best_hits = hits
+                    best_clause = cl
+            if best_clause is not None and best_hits > 0:
+                matched_clause_ref = best_clause["clause_ref"]
+                raw_ex = " ".join(best_clause["text"].split())
+                matched_excerpt = raw_ex[:220] + ("..." if len(raw_ex) > 220 else "")
+
+        proposed_internal_clause = f"Các bên cam kết tuân thủ quy định nội bộ CNTT: {rule_text}."
+        redline_info = None
+        if status == "PARTIAL":
+            redline_info = {
+                "action": "AMEND_CLAUSE",
+                "action_label": "Bổ sung cho khớp quy chế nội bộ",
+                "target_location": matched_clause_ref or "Điều khoản liên quan",
+                "current_excerpt": matched_excerpt,
+                "proposed_clause": proposed_internal_clause,
+            }
+            redline_md_sections.append(
+                f"### [{rule_id}] Tiêu chí nội bộ — Sửa đổi tại {redline_info['target_location']}\n"
+                + (f"- **Hiện tại:** {matched_excerpt}\n" if matched_excerpt else "")
+                + f"- **Đề xuất bổ sung theo quy chế nội bộ:** {proposed_internal_clause}\n"
+            )
+        elif status == "MISSING":
+            redline_info = {
+                "action": "INSERT_CLAUSE",
+                "action_label": "Chèn điều khoản theo quy chế nội bộ",
+                "target_location": "Bổ sung điều khoản mới vào văn bản",
+                "current_excerpt": None,
+                "proposed_clause": proposed_internal_clause,
+            }
+            redline_md_sections.append(
+                f"### [{rule_id}] Tiêu chí nội bộ — Chèn điều khoản mới\n"
+                f"- **Đề xuất bổ sung theo quy chế nội bộ:** {proposed_internal_clause}\n"
+            )
+
+        title_display = rule_text[:140] + ("..." if len(rule_text) > 140 else "")
+        findings.append({
+            "rule_id": rule_id,
+            "title": title_display,
+            "status": status,
+            "legal_basis": "Quy chế / Tiêu chuẩn CNTT nội bộ doanh nghiệp",
+            "referenced_statute": f"Quy chế nội bộ #{idx:02d}",
+            "matched_signals": matched_tokens[:8],
+            "matched_clause_ref": matched_clause_ref,
+            "matched_excerpt": matched_excerpt,
+            "risk_detail": (
+                "Văn bản đã đáp ứng yêu cầu quy chế CNTT nội bộ."
+                if status == "PASS"
+                else f"Chưa đáp ứng đầy đủ tiêu chí nội bộ (độ bao phủ {round(coverage * 100)}%). Cần bổ sung cam kết tương ứng."
+            ),
+            "recommended_clause": proposed_internal_clause if status != "PASS" else None,
+            "redline": redline_info,
+            "penalty_reference": "Trách nhiệm hợp đồng & kiểm soát tuân thủ nội bộ doanh nghiệp.",
+            "calculated_penalty": None,
+            "is_internal_rule": True,
+        })
+
+    compliance_score = round(score_sum / len(findings)) if findings else 0
     if compliance_score >= 80:
         risk_level = "LOW"
     elif compliance_score >= 50:
@@ -1825,9 +1999,14 @@ def review_it_compliance_document(
     partial_count = sum(1 for f in findings if f["status"] == "PARTIAL")
     passed_count = sum(1 for f in findings if f["status"] == "PASS")
 
+    total_rules_label = (
+        f"8 tiêu chí luật định + {len(internal_rules)} tiêu chí nội bộ"
+        if internal_rules
+        else "8 tiêu chí tất định"
+    )
     summary_lines = [
         f"Điểm tuân thủ pháp luật CNTT & An ninh mạng ({doc_type}): {compliance_score}/100 (Mức rủi ro: {risk_level}).",
-        f"Tổng hợp 8 tiêu chí tất định theo mốc hiệu lực {eval_date.isoformat()}: {passed_count} đạt, {partial_count} cần bổ sung chi tiết, {missing_count} thiếu quy định.",
+        f"Tổng hợp {total_rules_label} theo mốc hiệu lực {eval_date.isoformat()}: {passed_count} đạt, {partial_count} cần bổ sung chi tiết, {missing_count} thiếu quy định.",
     ]
     if pii_protection["redacted_count"] > 0:
         summary_lines.append(pii_protection["summary"])
@@ -1868,6 +2047,7 @@ def review_it_compliance_document(
         "llm_advisory": llm_notes,
         "pii_protection": pii_protection,
         "clause_count": len(segmented_clauses),
+        "internal_rules_evaluated": len(internal_rules),
         "redline_patch_markdown": redline_patch_markdown,
         "findings": findings,
     }
@@ -2129,6 +2309,449 @@ def _deduped_registry_entries() -> list[dict[str, Any]]:
     return list(by_code.values())
 
 
+_IT_DOC_EXECUTIVE_BRIEFS: dict[str, dict[str, Any]] = {
+    "91/2025/QH15": {
+        "executive_summary": "Đạo luật khung cao nhất về bảo vệ dữ liệu cá nhân tại Việt Nam, nâng chuẩn quản trị dữ liệu, quyền chủ thể dữ liệu và cơ chế xử lý vi phạm nghiêm khắc đối với doanh nghiệp công nghệ.",
+        "compliance_highlights": [
+            "Nghiêm cấm mua, bán dữ liệu cá nhân dưới mọi hình thức và yêu cầu sự đồng ý rõ ràng, có thể kiểm chứng trước khi xử lý dữ liệu.",
+            "Bắt buộc doanh nghiệp đánh giá tác động xử lý dữ liệu cá nhân (DPIA) và đánh giá tác động chuyển dữ liệu xuyên biên giới (TIA).",
+            "Quy định nghĩa vụ thông báo sự cố vi phạm bảo vệ dữ liệu cá nhân trong thời hạn luật định cho cơ quan chuyên trách.",
+        ],
+    },
+    "174/2026/NĐ-CP": {
+        "executive_summary": "Nghị định mới thay thế Nghị định 15/2020/NĐ-CP (hiệu lực từ 01/07/2026), cập nhật toàn diện khung xử phạt hành chính trong lĩnh vực bưu chính, viễn thông, tần số, CNTT và giao dịch điện tử.",
+        "compliance_highlights": [
+            "Thay thế cơ chế xử phạt cũ của Nghị định 15/2020/NĐ-CP; doanh nghiệp cần rà soát lại toàn bộ biểu khung phạt kể từ mốc 01/07/2026.",
+            "Áp dụng nguyên tắc mức phạt tiền trong nghị định là mức phạt đối với tổ chức; cá nhân vi phạm chịu mức bằng 1/2 (trừ điều khoản riêng cho cá nhân).",
+            "Bổ sung chế tài mạnh hơn cho vi phạm nền tảng số, mạng xã hội, giao dịch điện tử và an toàn thông tin mạng.",
+        ],
+    },
+    "330/2026/NĐ-CP": {
+        "executive_summary": "Nghị định chuyên ngành xử phạt vi phạm hành chính trong lĩnh vực an ninh mạng và bảo vệ dữ liệu cá nhân (hiệu lực từ 19/08/2026) với trần phạt tổ chức lên tới 200 triệu đồng.",
+        "compliance_highlights": [
+            "Mức phạt tại Mục 1–5 (Điều 9–49) quy định cho cá nhân; tổ chức vi phạm áp dụng mức gấp đôi tối đa 200.000.000 đồng (Điều 7).",
+            "Xử phạt trực tiếp các vi phạm nghĩa vụ bảo vệ dữ liệu cá nhân, không lập hồ sơ DPIA/TIA, không thông báo sự cố 72 giờ và không lưu trữ dữ liệu tại Việt Nam.",
+            "Tăng cường biện pháp khắc phục hậu quả bắt buộc tiêu hủy dữ liệu trái phép và nộp lại số lợi bất hợp pháp.",
+        ],
+    },
+    "147/2024/NĐ-CP": {
+        "executive_summary": "Nghị định quản lý toàn diện dịch vụ Internet, thông tin trên mạng, mạng xã hội, trang thông tin điện tử tổng hợp và trò chơi điện tử G1/G2/G3/G4 tại Việt Nam.",
+        "compliance_highlights": [
+            "Bắt buộc xác thực tài khoản người dùng mạng xã hội bằng số điện thoại di động tại Việt Nam hoặc số định danh cá nhân (Điều 23).",
+            "Chỉ các tài khoản đã xác thực mới được đăng tải thông tin, bình luận, livestream; thiết lập cơ chế gỡ bỏ nội dung vi phạm trong 24–48 giờ.",
+            "Chuẩn hóa thủ tục cấp phép thiết lập mạng xã hội, trang TTĐT tổng hợp và phê duyệt nội dung kịch bản trò chơi điện tử G1.",
+        ],
+    },
+    "13/2023/NĐ-CP": {
+        "executive_summary": "Nghị định nền tảng quy định quyền của chủ thể dữ liệu, nghĩa vụ của Bên kiểm soát/Bên xử lý dữ liệu và thủ tục nộp hồ sơ DPIA, TIA tới Cục An ninh mạng và PCTP sử dụng CNC (A05).",
+        "compliance_highlights": [
+            "Bắt buộc thông báo vi phạm quy định bảo vệ dữ liệu cá nhân theo Mẫu 03 cho Bộ Công an chậm nhất 72 giờ kể từ khi xảy ra vi phạm (Điều 23).",
+            "Phải lập và gửi Hồ sơ đánh giá tác động xử lý dữ liệu cá nhân (Điều 24) và chuyển dữ liệu ra nước ngoài (Điều 25) trong 60 ngày.",
+            "Yêu cầu chỉ định bộ phận và nhân sự phụ trách bảo vệ dữ liệu cá nhân (DPO) khi xử lý dữ liệu cá nhân nhạy cảm.",
+        ],
+    },
+    "356/2025/NĐ-CP": {
+        "executive_summary": "Nghị định hướng dẫn chi tiết thi hành Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, chuẩn hóa quy trình quản trị dữ liệu, biểu mẫu báo cáo và tiêu chuẩn kỹ thuật bảo vệ dữ liệu.",
+        "compliance_highlights": [
+            "Chi tiết hóa quy trình lập, cập nhật hồ sơ đánh giá tác động dữ liệu và cơ chế phản hồi yêu cầu của chủ thể dữ liệu.",
+            "Quy định tiêu chuẩn kỹ thuật bảo vệ dữ liệu cá nhân nhạy cảm trong hệ thống CNTT, điện toán đám mây và ứng dụng di động.",
+            "Đồng bộ nghĩa vụ tuân thủ của doanh nghiệp công nghệ với lộ trình thực thi Luật 91/2025/QH15 từ năm 2026.",
+        ],
+    },
+    "20/2023/QH15": {
+        "executive_summary": "Luật Giao dịch điện tử 2023 mở rộng giá trị pháp lý của thông điệp dữ liệu, chữ ký điện tử, dịch vụ tin cậy (CA công cộng, dấu thời gian) và hợp đồng điện tử trong hoạt động số.",
+        "compliance_highlights": [
+            "Thừa nhận giá trị pháp lý của thông điệp dữ liệu và chuyển đổi qua lại giữa bản giấy và bản điện tử khi đáp ứng đủ điều kiện toàn vẹn (Điều 8–12).",
+            "Chuẩn hóa phân loại chữ ký điện tử, chữ ký số công cộng và điều kiện cấp phép tổ chức cung cấp dịch vụ tin cậy.",
+            "Quy định trách nhiệm của nền tảng số trung gian lớn trong việc đảm bảo an toàn, minh bạch giao dịch điện tử.",
+        ],
+    },
+    "24/2018/QH14": {
+        "executive_summary": "Luật An ninh mạng thiết lập hành lang pháp lý bảo vệ an ninh quốc gia trên không gian mạng, phòng chống tấn công mạng và quy định lưu trữ dữ liệu tại Việt Nam.",
+        "compliance_highlights": [
+            "Nghiêm cấm tuyệt đối các hành vi tuyên truyền chống Nhà nước, bịa đặt, vu khống, xâm nhập trái phép và phát tán mã độc (Điều 8).",
+            "Doanh nghiệp cung cấp dịch vụ trên mạng viễn thông/Internet có thu thập dữ liệu người dùng tại Việt Nam phải lưu trữ dữ liệu theo quy định (Điều 26).",
+            "Thiết lập cơ chế phối hợp ngăn chặn, gỡ bỏ thông tin xấu độc và bảo vệ hệ thống thông tin quan trọng về an ninh quốc gia.",
+        ],
+    },
+    "116/2025/QH15": {
+        "executive_summary": "Luật An ninh mạng sửa đổi năm 2025 cập nhật cơ chế bảo vệ không gian mạng, tăng cường năng lực ứng phó sự cố và đồng bộ trách nhiệm của các nền tảng số xuyên biên giới.",
+        "compliance_highlights": [
+            "Cập nhật các nghĩa vụ bảo vệ an ninh mạng đối với hệ thống dữ liệu trọng yếu, hạ tầng đám mây và nền tảng số.",
+            "Đồng bộ hóa cơ chế giám sát an ninh mạng với Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15.",
+            "Mở rộng trách nhiệm phối hợp kỹ thuật và cung cấp thông tin phục vụ điều tra tội phạm mạng của doanh nghiệp công nghệ.",
+        ],
+    },
+    "86/2015/QH13": {
+        "executive_summary": "Luật An toàn thông tin mạng quy định nguyên tắc bảo vệ hệ thống thông tin theo cấp độ, kinh doanh sản phẩm/dịch vụ an toàn thông tin mạng và mật mã dân sự.",
+        "compliance_highlights": [
+            "Chủ quản hệ thống thông tin phải phân loại, lập hồ sơ đề xuất cấp độ an toàn hệ thống thông tin (cấp độ 1 đến 5) và triển khai phương án bảo vệ.",
+            "Doanh nghiệp kinh doanh sản phẩm, dịch vụ an toàn thông tin mạng hoặc mật mã dân sự phải đáp ứng điều kiện và xin giấy phép chuyên ngành.",
+            "Quy định quy trình ứng cứu sự cố an toàn thông tin mạng và trách nhiệm ngăn chặn thư rác, phần mềm độc hại.",
+        ],
+    },
+    "148/2025/QH15": {
+        "executive_summary": "Luật Công nghiệp công nghệ số (hiệu lực từ 01/01/2026) tạo khung pháp lý cho tài sản số, bán dẫn, trí tuệ nhân tạo (AI) và cơ chế thử nghiệm có kiểm soát (Sandbox).",
+        "compliance_highlights": [
+            "Lần đầu tiên định danh pháp lý tài sản số, công nghiệp bán dẫn và hệ thống trí tuệ nhân tạo phân loại theo mức độ rủi ro.",
+            "Thiết lập cơ chế thử nghiệm có kiểm soát (Regulatory Sandbox) cho sản phẩm, dịch vụ công nghệ số mới.",
+            "Ban hành chính sách ưu đãi thuế, hạ tầng và nhân lực chất lượng cao cho doanh nghiệp công nghệ số.",
+        ],
+    },
+    "134/2025/QH15": {
+        "executive_summary": "Luật Trí tuệ nhân tạo 2025 quy định nguyên tắc phát triển, quản trị rủi ro, minh bạch gắn nhãn nội dung tạo sinh và trách nhiệm pháp lý của hệ thống AI tại Việt Nam.",
+        "compliance_highlights": [
+            "Yêu cầu phân loại rủi ro hệ thống AI, kiểm soát an toàn dữ liệu huấn luyện và bảo đảm giám sát của con người đối với AI rủi ro cao.",
+            "Bắt buộc minh bạch thông tin và gắn nhãn nhận diện đối với nội dung âm thanh, hình ảnh, video do AI tạo sinh (Deepfake/GenAI).",
+            "Cấm lợi dụng AI để xâm phạm an ninh quốc gia, dữ liệu cá nhân, lừa đảo hoặc thao túng hành vi trái pháp luật.",
+        ],
+    },
+    "15/2020/NĐ-CP": {
+        "executive_summary": "Nghị định xử phạt vi phạm hành chính trong lĩnh vực bưu chính, viễn thông, tần số vô tuyến điện, CNTT và giao dịch điện tử (áp dụng đến hết 30/06/2026 trước khi NĐ 174/2026/NĐ-CP có hiệu lực).",
+        "compliance_highlights": [
+            "Điều 101 quy định chế tài đối với hành vi lợi dụng mạng xã hội cung cấp, chia sẻ thông tin giả mạo, sai sự thật, xúc phạm danh dự, nhân phẩm.",
+            "Điều 4 khoản 3 ấn định khung phạt tiền trong nghị định là của tổ chức; cá nhân vi phạm chịu bằng 1/2 (trừ Điều 106).",
+            "Áp dụng làm căn cứ đối chiếu lịch sử cho hành vi vi phạm xảy ra trước ngày 01/07/2026.",
+        ],
+    },
+    "100/2015/QH13": {
+        "executive_summary": "Bộ luật Hình sự (được sửa đổi, bổ sung) quy định nhóm tội phạm trong lĩnh vực công nghệ thông tin, mạng viễn thông từ Điều 285 đến Điều 294.",
+        "compliance_highlights": [
+            "Điều 288 xử lý hình sự hành vi đưa hoặc sử dụng trái phép thông tin mạng máy tính, mạng viễn thông thu lợi bất chính hoặc gây thiệt hại lớn.",
+            "Điều 289 & Điều 290 xử lý tội xâm nhập trái phép vào mạng máy tính và sử dụng mạng viễn thông thực hiện hành vi chiếm đoạt tài sản.",
+            "Là ngưỡng chuyển hóa trách nhiệm hình sự khi hành vi vi phạm CNTT vượt quá mức xử phạt hành chính.",
+        ],
+    },
+}
+
+
+def _build_doc_executive_brief(
+    code: str,
+    title: str,
+    doc_type_label: str,
+    issuing_body: str,
+    domain: str,
+    effective_from: str | None,
+    effective_to: str | None,
+) -> tuple[str, list[str]]:
+    preset = _IT_DOC_EXECUTIVE_BRIEFS.get(code)
+    if preset:
+        return preset["executive_summary"], list(preset["compliance_highlights"])
+
+    eff_note = f"có hiệu lực từ {effective_from}" if effective_from else "được lưu trữ trong kho pháp luật CNTT"
+    if effective_to:
+        eff_note += f" đến {effective_to}"
+    summary = (
+        f"{doc_type_label} {code} do {issuing_body} ban hành điều chỉnh trực tiếp lĩnh vực {domain}, "
+        f"{eff_note}; là căn cứ bắt buộc để doanh nghiệp và cá nhân đối chiếu tuân thủ."
+    )
+    highlights = [
+        f"Phạm vi điều chỉnh trọng tâm: {title} thuộc nhóm chuyên ngành {domain}.",
+        (
+            f"Mốc hiệu lực áp dụng: {effective_from}" + (f" → {effective_to}" if effective_to else " (đang áp dụng hiện hành).")
+            if effective_from
+            else f"Cơ quan ban hành: {issuing_body}; cần đối chiếu phiên bản hiệu lực khi áp dụng."
+        ),
+    ]
+    related = sorted(related_document_codes(code))
+    if related:
+        highlights.append(f"Văn bản liên quan cần đọc kèm khi rà soát tuân thủ: {', '.join(related[:4])}.")
+    return summary, highlights
+
+
+# ---------------------------------------------------------------------------
+# 6B. Danh mục Thủ tục Hành chính & Hồ sơ Cấp phép CNTT (chuẩn AI Pháp luật Quốc gia)
+# ---------------------------------------------------------------------------
+_IT_ADMIN_PROCEDURES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "PROC_DLP_BREACH_72H",
+        "title": "Thông báo vi phạm quy định bảo vệ dữ liệu cá nhân trong 72 giờ",
+        "category": "DLP",
+        "category_label": "Bảo vệ Dữ liệu cá nhân",
+        "authority": "Cục An ninh mạng và phòng, chống tội phạm sử dụng công nghệ cao (A05) — Bộ Công an",
+        "processing_time": "Chậm nhất 72 giờ kể từ khi xảy ra hành vi vi phạm",
+        "fee": "Không thu lệ phí nhà nước",
+        "form_code": "Mẫu số 03 (Phụ lục Nghị định 13/2023/NĐ-CP)",
+        "doc_code": "13/2023/NĐ-CP",
+        "article_number": "23",
+        "legal_basis": "Điều 23 Nghị định 13/2023/NĐ-CP; Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15",
+        "summary": "Thủ tục bắt buộc khi doanh nghiệp/tổ chức phát hiện sự cố rò rỉ, truy cập trái phép hoặc lộ lọt dữ liệu cá nhân; trường hợp thông báo sau 72 giờ phải kèm văn bản nêu rõ lý do chậm trễ.",
+        "required_dossier": [
+            "Văn bản thông báo vi phạm quy định bảo vệ dữ liệu cá nhân theo Mẫu số 03 (mô tả tính chất sự cố, thời gian, địa điểm, loại dữ liệu và số lượng chủ thể bị ảnh hưởng).",
+            "Thông tin liên hệ của nhân sự/bộ phận phụ trách bảo vệ dữ liệu cá nhân (DPO) hoặc đầu mối xử lý sự cố.",
+            "Mô tả các hậu quả, thiệt hại có thể xảy ra và biện pháp kỹ thuật đã/đang áp dụng để khoanh vùng, giảm thiểu rủi ro.",
+            "Văn bản giải trình lý do (nếu gửi thông báo sau thời hạn 72 giờ) và biên bản ghi nhận sự cố nội bộ.",
+        ],
+        "steps": [
+            "Bước 1: Khoanh vùng sự cố kỹ thuật, trích xuất nhật ký hệ thống (audit log) và lập biên bản xác nhận vi phạm dữ liệu cá nhân.",
+            "Bước 2: Soạn thông báo theo Mẫu số 03 (có thể tạo nhanh tại mục Soạn thảo của LexIT) có ký tên, đóng dấu của đại diện theo pháp luật.",
+            "Bước 3: Nộp trực tuyến qua Cổng thông tin quốc gia về bảo vệ dữ liệu cá nhân hoặc gửi trực tiếp/bưu chính về Cục A05 — Bộ Công an trong vòng 72 giờ.",
+            "Bước 4: Cập nhật tiến độ khắc phục (nếu thông báo theo từng đợt) và lưu trữ toàn bộ hồ sơ phục vụ thanh tra, kiểm tra.",
+        ],
+        "penalty_if_skipped": "Có thể bị xử phạt vi phạm hành chính nghiêm khắc về bảo vệ dữ liệu cá nhân (theo Nghị định 330/2026/NĐ-CP từ 19/08/2026, trần tổ chức đến 200 triệu đồng).",
+        "effective_note": "Áp dụng đồng bộ cùng Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.",
+    },
+    {
+        "id": "PROC_DLP_DPIA_60D",
+        "title": "Lập và gửi Hồ sơ đánh giá tác động xử lý dữ liệu cá nhân (DPIA)",
+        "category": "DLP",
+        "category_label": "Bảo vệ Dữ liệu cá nhân",
+        "authority": "Cục An ninh mạng và phòng, chống tội phạm sử dụng công nghệ cao (A05) — Bộ Công an",
+        "processing_time": "Nộp trong 60 ngày kể từ ngày tiến hành xử lý dữ liệu; Cục A05 phản hồi hoàn thiện trong 10 ngày làm việc",
+        "fee": "Không thu lệ phí nhà nước",
+        "form_code": "Mẫu số 04 (Phụ lục Nghị định 13/2023/NĐ-CP)",
+        "doc_code": "13/2023/NĐ-CP",
+        "article_number": "24",
+        "legal_basis": "Điều 24 Nghị định 13/2023/NĐ-CP; Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15",
+        "summary": "Bên kiểm soát dữ liệu, Bên kiểm soát và xử lý dữ liệu, Bên xử lý dữ liệu phải lập, lưu giữ sẵn sàng kiểm tra và gửi 01 bản chính Hồ sơ DPIA tới Bộ Công an trong thời hạn 60 ngày.",
+        "required_dossier": [
+            "Thông báo gửi Hồ sơ đánh giá tác động xử lý dữ liệu cá nhân theo Mẫu số 04.",
+            "Hồ sơ DPIA chi tiết: thông tin pháp lý tổ chức, danh mục loại dữ liệu cá nhân (cơ bản/nhạy cảm), mục đích xử lý, thời gian lưu trữ và sơ đồ luồng dữ liệu.",
+            "Quyết định chỉ định bộ phận và nhân sự bảo vệ dữ liệu cá nhân (DPO) đối với tổ chức xử lý dữ liệu cá nhân nhạy cảm.",
+            "Bản mô tả các biện pháp quản lý, kỹ thuật bảo vệ dữ liệu và kết quả đánh giá rủi ro/giảm thiểu tác hại đối với chủ thể dữ liệu.",
+        ],
+        "steps": [
+            "Bước 1: Kiểm kê toàn bộ luồng thu thập, lưu trữ, chia sẻ dữ liệu cá nhân (nhân sự, khách hàng, người dùng ứng dụng).",
+            "Bước 2: Hoàn thiện Hồ sơ DPIA theo đầy đủ nội dung khoản 1–2 Điều 24 NĐ 13/2023/NĐ-CP và ký duyệt nội bộ.",
+            "Bước 3: Gửi 01 bản chính hồ sơ kèm Mẫu số 04 về Cục A05 — Bộ Công an trong thời hạn 60 ngày kể từ ngày bắt đầu xử lý dữ liệu.",
+            "Bước 4: Cập nhật, bổ sung hồ sơ theo Mẫu số 05 trong 10 ngày làm việc khi có thay đổi nội dung hồ sơ đã nộp.",
+        ],
+        "penalty_if_skipped": "Rủi ro bị xử phạt hành chính do không lập/không gửi hồ sơ đánh giá tác động và buộc hoàn thiện hồ sơ tuân thủ.",
+        "effective_note": "Cần cập nhật biểu mẫu mới theo Nghị định 356/2025/NĐ-CP khi thay đổi luồng dữ liệu.",
+    },
+    {
+        "id": "PROC_DLP_TIA_CROSSBORDER",
+        "title": "Nộp Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài (TIA)",
+        "category": "DLP",
+        "category_label": "Bảo vệ Dữ liệu cá nhân",
+        "authority": "Cục An ninh mạng và phòng, chống tội phạm sử dụng công nghệ cao (A05) — Bộ Công an",
+        "processing_time": "Gửi trong 60 ngày kể từ ngày tiến hành chuyển dữ liệu ra nước ngoài",
+        "fee": "Không thu lệ phí nhà nước",
+        "form_code": "Mẫu số 06 (Phụ lục Nghị định 13/2023/NĐ-CP)",
+        "doc_code": "13/2023/NĐ-CP",
+        "article_number": "25",
+        "legal_basis": "Điều 25 Nghị định 13/2023/NĐ-CP; Luật 91/2025/QH15",
+        "summary": "Áp dụng cho doanh nghiệp sử dụng máy chủ đám mây ở nước ngoài (AWS/GCP/Azure ngoài VN), chia sẻ dữ liệu về công ty mẹ hoặc đối tác nước ngoài xử lý dữ liệu công dân Việt Nam.",
+        "required_dossier": [
+            "Thông báo gửi Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân ra nước ngoài theo Mẫu số 06.",
+            "Thông tin chi tiết Bên chuyển dữ liệu tại Việt Nam và Bên tiếp nhận dữ liệu ở nước ngoài (tên pháp nhân, quốc gia, mục đích sử dụng).",
+            "Văn bản ràng buộc trách nhiệm bảo vệ dữ liệu (DPA / Data Transfer Agreement) giữa Bên chuyển và Bên tiếp nhận.",
+            "Bản thể hiện sự đồng ý của chủ thể dữ liệu và cơ chế thông báo/phản hồi khi chủ thể dữ liệu yêu cầu rút lại sự đồng ý hoặc xóa dữ liệu.",
+        ],
+        "steps": [
+            "Bước 1: Rà soát tất cả hệ thống Cloud, CRM, HRM, công cụ phân tích đặt máy chủ ngoài lãnh thổ Việt Nam.",
+            "Bước 2: Ký Phụ lục bảo vệ dữ liệu (DPA) với nhà cung cấp/đối tác tiếp nhận dữ liệu ở nước ngoài.",
+            "Bước 3: Lập Hồ sơ đánh giá tác động chuyển dữ liệu ra nước ngoài (TIA) và gửi 01 bản chính kèm Mẫu số 06 tới Cục A05 trong 60 ngày.",
+            "Bước 4: Thông báo bằng văn bản cho Cục A05 sau khi hoàn tất việc chuyển dữ liệu cùng thông tin đầu mối liên hệ.",
+        ],
+        "penalty_if_skipped": "Bộ Công an có quyền yêu cầu ngừng chuyển dữ liệu cá nhân ra nước ngoài nếu phát hiện vi phạm hoặc không hoàn thiện hồ sơ.",
+        "effective_note": "Bắt buộc rà soát đồng thời với nghĩa vụ lưu trữ dữ liệu tại Việt Nam (Điều 26 Luật An ninh mạng).",
+    },
+    {
+        "id": "PROC_SNS_LICENSE_147",
+        "title": "Cấp Giấy phép thiết lập mạng xã hội tại Việt Nam",
+        "category": "PLATFORM",
+        "category_label": "Mạng xã hội & Trang TTĐT",
+        "authority": "Cục Phát thanh, truyền hình và thông tin điện tử — Bộ Văn hóa, Thể thao và Du lịch (trước đây thuộc Bộ TT&TT)",
+        "processing_time": "Tối đa 30 ngày kể từ ngày nhận đủ hồ sơ hợp lệ",
+        "fee": "Theo quy định lệ phí cấp phép thông tin điện tử hiện hành",
+        "form_code": "Đơn đề nghị cấp Giấy phép thiết lập mạng xã hội (Nghị định 147/2024/NĐ-CP)",
+        "doc_code": "147/2024/NĐ-CP",
+        "article_number": "27",
+        "legal_basis": "Nghị định 147/2024/NĐ-CP về quản lý, cung cấp, sử dụng dịch vụ Internet và thông tin trên mạng",
+        "summary": "Thủ tục cấp phép bắt buộc cho doanh nghiệp, tổ chức thiết lập mạng xã hội có lượng truy cập thường xuyên lớn (từ 10.000 lượt truy cập/tháng hoặc trên 1.000 người dùng thường xuyên/tháng).",
+        "required_dossier": [
+            "Đơn đề nghị cấp Giấy phép thiết lập mạng xã hội theo mẫu quy định tại Nghị định 147/2024/NĐ-CP.",
+            "Bản sao Giấy chứng nhận đăng ký doanh nghiệp (có ngành nghề phù hợp) hoặc Quyết định thành lập tổ chức.",
+            "Đề án hoạt động mạng xã hội (mô hình dịch vụ, cơ chế xác thực tài khoản bằng SĐT Việt Nam/CCCD, quy trình kiểm duyệt & gỡ bỏ nội dung vi phạm).",
+            "Thỏa thuận cung cấp và sử dụng dịch vụ mạng xã hội hiển thị công khai cho người dùng; giấy tờ chứng minh tên miền và máy chủ đặt tại Việt Nam.",
+        ],
+        "steps": [
+            "Bước 1: Đăng ký tên miền hợp lệ (ưu tiên .vn), bố trí hạ tầng máy chủ lưu trữ tại Việt Nam và hoàn thiện cơ chế xác thực tài khoản bằng SĐT/Định danh cá nhân.",
+            "Bước 2: Xây dựng Đề án kỹ thuật, quy trình hậu kiểm 24/7 và Thỏa thuận người dùng tuân thủ Nghị định 147/2024/NĐ-CP.",
+            "Bước 3: Nộp hồ sơ trực tuyến qua Cổng dịch vụ công hoặc trực tiếp/bưu chính đến cơ quan quản lý thông tin điện tử có thẩm quyền.",
+            "Bước 4: Tiếp nhận thẩm định, bổ sung giải trình kỹ thuật (nếu có) và nhận Giấy phép thiết lập mạng xã hội.",
+        ],
+        "penalty_if_skipped": "Thiết lập mạng xã hội không phép bị xử phạt hành chính mức cao (tới 70–100 triệu đồng đối với tổ chức) và có thể bị thu hồi tên miền/chặn truy cập.",
+        "effective_note": "Mạng xã hội quy mô nhỏ dưới ngưỡng truy cập thực hiện thủ tục thông báo hoạt động theo NĐ 147/2024/NĐ-CP.",
+    },
+    {
+        "id": "PROC_ICP_PORTAL_147",
+        "title": "Cấp Giấy phép thiết lập trang thông tin điện tử tổng hợp (ICP)",
+        "category": "PLATFORM",
+        "category_label": "Mạng xã hội & Trang TTĐT",
+        "authority": "Sở Văn hóa, Thể thao và Du lịch / Sở Khoa học và Công nghệ (theo phân cấp địa phương) hoặc Cục PTTH&TTĐT",
+        "processing_time": "10 ngày làm việc kể từ ngày nhận đủ hồ sơ hợp lệ",
+        "fee": "Theo quy định lệ phí hành chính địa phương/trung ương",
+        "form_code": "Đơn đề nghị cấp phép thiết lập trang TTĐT tổng hợp (Nghị định 147/2024/NĐ-CP)",
+        "doc_code": "147/2024/NĐ-CP",
+        "article_number": "26",
+        "legal_basis": "Nghị định 147/2024/NĐ-CP về quản lý, cung cấp, sử dụng dịch vụ Internet và thông tin trên mạng",
+        "summary": "Áp dụng cho tổ chức, doanh nghiệp tổng hợp tin tức dẫn nguồn từ nhiều cơ quan báo chí chính thống trên website hoặc ứng dụng di động.",
+        "required_dossier": [
+            "Đơn đề nghị cấp Giấy phép thiết lập trang thông tin điện tử tổng hợp theo mẫu.",
+            "Bản sao hợp lệ Giấy chứng nhận đăng ký doanh nghiệp hoặc Quyết định thành lập.",
+            "Đề án hoạt động gồm quy trình biên tập, rà soát nguồn tin, lưu trữ thông tin tối thiểu 90 ngày và nhân sự quản trị nội dung đáp ứng bằng cấp.",
+            "Văn bản chấp thuận bằng văn bản của các cơ quan báo chí về việc cho phép dẫn nguồn tin chính thức và tài liệu chứng minh đăng ký tên miền hợp lệ.",
+        ],
+        "steps": [
+            "Bước 1: Ký văn bản thỏa thuận dẫn nguồn tin với các cơ quan báo chí và chuẩn bị nhân sự chịu trách nhiệm quản lý nội dung.",
+            "Bước 2: Triển khai giao diện thể hiện rõ nguồn dẫn, thời gian đăng tải và hệ thống lưu trữ lịch sử bài viết tối thiểu 90 ngày.",
+            "Bước 3: Nộp hồ sơ đề nghị cấp phép qua Cổng dịch vụ công cấp tỉnh/thành phố nơi doanh nghiệp đặt trụ sở.",
+            "Bước 4: Nhận Giấy phép ICP và duy trì chế độ báo cáo định kỳ hàng năm.",
+        ],
+        "penalty_if_skipped": "Hoạt động trang TTĐT tổng hợp không phép hoặc tự sản xuất tin bài như báo chí bị phạt tiền nặng và tước quyền sử dụng giấy phép/tên miền.",
+        "effective_note": "Trang TTĐT tổng hợp không được tự sản xuất tin bài báo chí hoặc cho phép người dùng bình luận như mạng xã hội nếu chưa có phép MXH.",
+    },
+    {
+        "id": "PROC_GAME_G1_147",
+        "title": "Cấp Giấy phép cung cấp dịch vụ trò chơi điện tử G1 trên mạng & Phê duyệt nội dung kịch bản",
+        "category": "GAME",
+        "category_label": "Trò chơi điện tử trên mạng",
+        "authority": "Cục Phát thanh, truyền hình và thông tin điện tử",
+        "processing_time": "30 ngày (Cấp phép G1) / 25 ngày làm việc (Phê duyệt nội dung kịch bản trò chơi)",
+        "fee": "Theo biểu phí thẩm định nội dung kịch bản trò chơi điện tử (Bộ Tài chính)",
+        "form_code": "Đơn đề nghị cấp phép G1 & Quyết định phê duyệt nội dung kịch bản (NĐ 147/2024/NĐ-CP)",
+        "doc_code": "147/2024/NĐ-CP",
+        "article_number": "38",
+        "legal_basis": "Chương IV Nghị định 147/2024/NĐ-CP; Nghị định 174/2026/NĐ-CP",
+        "summary": "Thủ tục hai bước bắt buộc đối với doanh nghiệp phát hành game trực tuyến có tương tác giữa nhiều người chơi thông qua máy chủ (G1) tại thị trường Việt Nam.",
+        "required_dossier": [
+            "Đơn đề nghị cấp Giấy phép cung cấp dịch vụ trò chơi điện tử G1 và bản sao Giấy chứng nhận đăng ký doanh nghiệp.",
+            "Đề án kỹ thuật kết nối hệ thống thanh toán hợp pháp tại Việt Nam, quản lý thông tin người chơi và giới hạn giờ chơi cho người dưới 18 tuổi (không quá 180 phút/ngày).",
+            "Hồ sơ đề nghị phê duyệt nội dung kịch bản từng trò chơi G1 (kịch bản chi tiết, phân loại độ tuổi, bản quyền phát hành tại Việt Nam, tài khoản kiểm thử).",
+            "Phương án đảm bảo an toàn thông tin mạng và lưu trữ dữ liệu người chơi tại Việt Nam.",
+        ],
+        "steps": [
+            "Bước 1: Xin cấp Giấy phép cung cấp dịch vụ trò chơi điện tử G1 trên mạng (thời hạn tối đa 10 năm).",
+            "Bước 2: Chuẩn bị bản Việt hóa, phân loại độ tuổi (00+, 12+, 16+, 18+) và tích hợp bộ đếm giới hạn thời gian chơi dưới 18 tuổi.",
+            "Bước 3: Nộp hồ sơ đề nghị cấp Quyết định phê duyệt nội dung kịch bản cho từng tựa game G1 cụ thể.",
+            "Bước 4: Công bố số Quyết định phê duyệt trên kho ứng dụng (App Store/Google Play) và giao diện trò chơi trước khi phát hành chính thức.",
+        ],
+        "penalty_if_skipped": "Phát hành trò chơi G1 không có giấy phép/quyết định phê duyệt bị phạt tiền mức cao, buộc gỡ bỏ ứng dụng và nộp lại toàn bộ doanh thu bất hợp pháp.",
+        "effective_note": "Trò chơi G2, G3, G4 thực hiện thủ tục cấp Giấy chứng nhận đăng ký và Giấy xác nhận thông báo phát hành.",
+    },
+    {
+        "id": "PROC_CYBERSEC_BIZ_86",
+        "title": "Cấp Giấy phép kinh doanh sản phẩm, dịch vụ an toàn thông tin mạng",
+        "category": "SECURITY",
+        "category_label": "An toàn thông tin & Mật mã",
+        "authority": "Bộ Công an / Bộ Khoa học và Công nghệ (theo phân công quản lý an toàn thông tin mạng hiện hành)",
+        "processing_time": "30 ngày kể từ ngày nhận đủ hồ sơ hợp lệ",
+        "fee": "Theo biểu phí thẩm định cấp phép kinh doanh sản phẩm, dịch vụ ATTT mạng",
+        "form_code": "Đơn đề nghị cấp Giấy phép kinh doanh sản phẩm, dịch vụ ATTT mạng",
+        "doc_code": "86/2015/QH13",
+        "article_number": "42",
+        "legal_basis": "Điều 41–44 Luật An toàn thông tin mạng 86/2015/QH13; Nghị định hướng dẫn thi hành",
+        "summary": "Áp dụng cho doanh nghiệp cung cấp dịch vụ kiểm tra đánh giá an toàn thông tin (Pentest), giám sát SOC, ứng cứu sự cố, hoặc nhập khẩu/sản xuất thiết bị bảo mật chuyên dụng.",
+        "required_dossier": [
+            "Đơn đề nghị cấp Giấy phép kinh doanh sản phẩm, dịch vụ an toàn thông tin mạng.",
+            "Bản sao Giấy chứng nhận đăng ký doanh nghiệp và Phương án kinh doanh, phương án kỹ thuật phù hợp tiêu chuẩn, quy chuẩn kỹ thuật.",
+            "Hồ sơ chứng minh đội ngũ quản lý, kỹ thuật có bằng đại học chuyên ngành an toàn thông tin/CNTT/điện tử viễn thông và chứng chỉ chuyên môn theo quy định.",
+            "Hệ thống trang thiết bị, hạ tầng kỹ thuật và quy trình bảo mật thông tin khách hàng.",
+        ],
+        "steps": [
+            "Bước 1: Đáp ứng điều kiện về nhân sự kỹ thuật chuyên ngành và xây dựng Phương án kinh doanh — Phương án kỹ thuật.",
+            "Bước 2: Chuẩn bị hồ sơ pháp lý và nộp trực tuyến qua Cổng dịch vụ công quốc gia hoặc trực tiếp tới cơ quan cấp phép.",
+            "Bước 3: Phối hợp kiểm tra thực tế năng lực kỹ thuật/hồ sơ nhân sự theo yêu cầu của đoàn thẩm định.",
+            "Bước 4: Nhận Giấy phép kinh doanh sản phẩm, dịch vụ an toàn thông tin mạng (thời hạn 10 năm).",
+        ],
+        "penalty_if_skipped": "Kinh doanh sản phẩm, dịch vụ an toàn thông tin mạng khi chưa có giấy phép bị xử phạt hành chính và đình chỉ hoạt động cung cấp dịch vụ.",
+        "effective_note": "Nếu kinh doanh sản phẩm mật mã dân sự cần thực hiện thủ tục cấp phép riêng tại Ban Cơ yếu Chính phủ.",
+    },
+    {
+        "id": "PROC_PUBLIC_CA_20",
+        "title": "Cấp Giấy phép cung cấp dịch vụ chứng thực chữ ký số công cộng (Dịch vụ tin cậy)",
+        "category": "ETRAN",
+        "category_label": "Giao dịch điện tử & Chữ ký số",
+        "authority": "Bộ Khoa học và Công nghệ (Trung tâm Chứng thực điện tử quốc gia — NEAC)",
+        "processing_time": "50 ngày kể từ ngày nhận đủ hồ sơ hợp lệ",
+        "fee": "Theo quy định phí duy trì hệ thống kiểm tra trạng thái chứng thư số và lệ phí cấp phép",
+        "form_code": "Hồ sơ đề nghị cấp phép kinh doanh dịch vụ tin cậy (Luật Giao dịch điện tử 20/2023/QH15)",
+        "doc_code": "20/2023/QH15",
+        "article_number": "29",
+        "legal_basis": "Điều 28–31 Luật Giao dịch điện tử 20/2023/QH15; Nghị định 23/2025/NĐ-CP về chữ ký điện tử và dịch vụ tin cậy",
+        "summary": "Thủ tục cấp phép đối với tổ chức cung cấp dịch vụ cấp dấu thời gian, chứng thực thông điệp dữ liệu hoặc chứng thực chữ ký số công cộng (CA công cộng).",
+        "required_dossier": [
+            "Đơn đề nghị cấp Giấy phép kinh doanh dịch vụ tin cậy và Giấy chứng nhận đăng ký doanh nghiệp thành lập tại Việt Nam.",
+            "Chứng thư bảo lãnh của ngân hàng thương mại hoặc giấy tờ chứng minh ký quỹ tài chính để giải quyết rủi ro, bồi thường thiệt hại theo NĐ 23/2025/NĐ-CP.",
+            "Đề án cung cấp dịch vụ, Quy chế chứng thực (CPS) và Phương án kỹ thuật đáp ứng tiêu chuẩn HSM, an toàn hệ thống thông tin cấp độ 3 trở lên.",
+            "Hồ sơ nhân sự quản trị vận hành hệ thống và kiểm toán an toàn hệ thống.",
+        ],
+        "steps": [
+            "Bước 1: Hoàn thiện hạ tầng trung tâm dữ liệu dự phòng, thiết bị HSM đạt chuẩn bảo mật và thực hiện ký quỹ/bảo lãnh tài chính.",
+            "Bước 2: Soạn Quy chế chứng thực (CPS) và nộp hồ sơ đề nghị cấp phép qua Cổng dịch vụ công Bộ Khoa học và Công nghệ.",
+            "Bước 3: Tham gia thẩm định hồ sơ và kiểm tra kỹ thuật trực tiếp hệ thống với Trung tâm Chứng thực điện tử quốc gia (NEAC).",
+            "Bước 4: Nhận Giấy phép cung cấp dịch vụ tin cậy và kết nối cấp chứng thư số với RootCA quốc gia trước khi vận hành.",
+        ],
+        "penalty_if_skipped": "Cung cấp dịch vụ chứng thực chữ ký số công cộng không phép bị xử phạt hành chính mức tối đa trong lĩnh vực giao dịch điện tử và buộc chấm dứt cung cấp.",
+        "effective_note": "Điều chỉnh mới theo Luật Giao dịch điện tử 20/2023/QH15 và Nghị định 23/2025/NĐ-CP.",
+    },
+)
+
+
+def search_it_administrative_procedures(
+    query: str = "",
+    category: str = "ALL",
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Tra cứu danh mục thủ tục hành chính & hồ sơ cấp phép chuyên ngành CNTT, An ninh mạng và Dữ liệu cá nhân."""
+    clean_q = (query or "").strip()
+    norm_q = _strip_accents_lower(clean_q)
+    clean_cat = (category or "ALL").strip().upper()
+    safe_limit = max(1, min(50, int(limit or 20)))
+
+    cat_counts: dict[str, dict[str, Any]] = {}
+    for proc in _IT_ADMIN_PROCEDURES:
+        cid = proc["category"]
+        if cid not in cat_counts:
+            cat_counts[cid] = {"id": cid, "label": proc["category_label"], "count": 0}
+        cat_counts[cid]["count"] += 1
+
+    scored: list[tuple[int, dict[str, Any]]] = []
+    tokens = [tok for tok in re.split(r"\s+", norm_q) if len(tok) >= 2]
+    for proc in _IT_ADMIN_PROCEDURES:
+        if clean_cat and clean_cat != "ALL" and proc["category"] != clean_cat:
+            continue
+        if not norm_q:
+            scored.append((1, proc))
+            continue
+
+        title_norm = _strip_accents_lower(proc["title"])
+        time_norm = _strip_accents_lower(proc["processing_time"])
+        haystack = _strip_accents_lower(
+            " ".join(
+                [
+                    proc["title"],
+                    proc["category_label"],
+                    proc["authority"],
+                    proc["processing_time"],
+                    proc["form_code"],
+                    proc["doc_code"],
+                    proc["legal_basis"],
+                    proc["summary"],
+                    " ".join(proc["required_dossier"]),
+                    " ".join(proc["steps"]),
+                ]
+            )
+        )
+        exact_title = norm_q in title_norm or norm_q in time_norm
+        exact_any = norm_q in haystack
+        token_hits = sum(1 for tok in tokens if tok in haystack)
+        if not exact_any and (not tokens or token_hits < max(1, (len(tokens) + 1) // 2)):
+            continue
+        score = (10 if exact_title else 0) + (5 if exact_any else 0) + token_hits
+        scored.append((score, proc))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    matched_items = [dict(proc) for _, proc in scored[:safe_limit]]
+    return {
+        "total": len(scored),
+        "categories": list(cat_counts.values()),
+        "items": matched_items,
+    }
+
+
 def search_legal_documents(
     query: str = "",
     doc_type: str = "",
@@ -2247,6 +2870,15 @@ def search_legal_documents(
         else:
             score = 1
 
+        exec_summary, compliance_highlights = _build_doc_executive_brief(
+            code=code,
+            title=title,
+            doc_type_label=type_label,
+            issuing_body=issuer,
+            domain=domain,
+            effective_from=eff_from_str,
+            effective_to=eff_to_str,
+        )
         items.append(
             {
                 "doc_code": code,
@@ -2262,6 +2894,8 @@ def search_legal_documents(
                 "status_label": st_label,
                 "source_url": entry.get("source_url"),
                 "matching_articles": matched_articles,
+                "executive_summary": exec_summary,
+                "compliance_highlights": compliance_highlights,
                 "_score": score,
                 "_sort_date": eff_from_str or "1900-01-01",
             }
@@ -2309,6 +2943,17 @@ def list_legal_updates(as_of: str | None = None, limit: int = 20) -> dict[str, A
             st_label = f"Đang có hiệu lực từ {eff_from}"
 
         type_code, type_label = _infer_doc_type_label(code, str(entry.get("type") or ""))
+        issuer = _infer_issuing_body(code, str(entry.get("type") or ""))
+        domain = _infer_it_domain(code, title)
+        exec_summary, compliance_highlights = _build_doc_executive_brief(
+            code=code,
+            title=title,
+            doc_type_label=type_label,
+            issuing_body=issuer,
+            domain=domain,
+            effective_from=eff_from,
+            effective_to=eff_to,
+        )
         updates.append(
             {
                 "doc_code": code,
@@ -2316,14 +2961,16 @@ def list_legal_updates(as_of: str | None = None, limit: int = 20) -> dict[str, A
                 "short_title": str(entry.get("short") or code),
                 "doc_type": type_code,
                 "doc_type_label": type_label,
-                "issuing_body": _infer_issuing_body(code, str(entry.get("type") or "")),
-                "domain": _infer_it_domain(code, title),
+                "issuing_body": issuer,
+                "domain": domain,
                 "effective_from": eff_from,
                 "effective_to": eff_to,
                 "status_badge": st_badge,
                 "status_label": st_label,
                 "source_url": entry.get("source_url"),
                 "related_documents": related_document_codes(code),
+                "executive_summary": exec_summary,
+                "compliance_highlights": compliance_highlights,
             }
         )
 

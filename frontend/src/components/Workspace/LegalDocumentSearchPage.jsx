@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BookOpen,
   Calendar,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -54,6 +55,7 @@ export function LegalDocumentSearchPage({
 
   const [results, setResults] = useState([]);
   const [total, setTotal] = useState(0);
+  const [expandedBriefCode, setExpandedBriefCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -333,6 +335,22 @@ export function LegalDocumentSearchPage({
                   )}
                 </div>
 
+                {doc.executive_summary && (
+                  <div className="lx-doc-brief-box">
+                    <p className="lx-doc-brief-summary">{doc.executive_summary}</p>
+                    {expandedBriefCode === doc.doc_code && doc.compliance_highlights?.length > 0 && (
+                      <ul className="lx-doc-brief-list">
+                        {doc.compliance_highlights.map((hl, hIdx) => (
+                          <li key={hIdx}>
+                            <CheckCircle2 size={13} aria-hidden="true" />
+                            <span>{hl}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
                 {doc.matching_articles?.length > 0 && (
                   <div className="lx-ws-matched-articles">
                     <div className="lx-ws-matched-label">Điều luật khớp từ khóa:</div>
@@ -372,6 +390,27 @@ export function LegalDocumentSearchPage({
                     <MessageSquare size={13} />
                     <span>Hỏi LexIT</span>
                   </button>
+                  {doc.compliance_highlights?.length > 0 && (
+                    <button
+                      type="button"
+                      className="lx-ws-action-chip"
+                      onClick={() =>
+                        setExpandedBriefCode((prev) => (prev === doc.doc_code ? '' : doc.doc_code))
+                      }
+                      aria-expanded={expandedBriefCode === doc.doc_code}
+                    >
+                      {expandedBriefCode === doc.doc_code ? (
+                        <ChevronUp size={13} />
+                      ) : (
+                        <ChevronDown size={13} />
+                      )}
+                      <span>
+                        {expandedBriefCode === doc.doc_code
+                          ? 'Ẩn điểm trọng tâm'
+                          : 'Tóm tắt trọng tâm'}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="lx-ws-action-chip"

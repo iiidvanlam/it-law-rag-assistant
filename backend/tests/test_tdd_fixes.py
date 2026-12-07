@@ -347,6 +347,7 @@ class FastApiHardeningTests(unittest.TestCase):
             "/precedents/search",
             "/legal/article-detail",
             "/legal/documents/search",
+            "/legal/procedures/search",
             "/legal/updates",
             "/stats/overview",
             "/conversations",

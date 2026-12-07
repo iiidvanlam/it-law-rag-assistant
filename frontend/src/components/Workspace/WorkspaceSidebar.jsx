@@ -3,6 +3,7 @@ import {
   Bell,
   BookOpen,
   ChevronLeft,
+  ClipboardCheck,
   Clock,
   FileSignature,
   Gavel,
@@ -163,6 +164,14 @@ export function WorkspaceSidebar({
           >
             <BookOpen size={16} aria-hidden="true" />
             <span>Tra cứu văn bản pháp luật</span>
+          </button>
+          <button
+            type="button"
+            className={`lx-ws-nav-item ${activePage === 'it-procedures' ? 'active' : ''}`}
+            onClick={() => onNavigate('/assistant/it-procedures')}
+          >
+            <ClipboardCheck size={16} aria-hidden="true" />
+            <span>Thủ tục hành chính CNTT</span>
           </button>
           <button
             type="button"

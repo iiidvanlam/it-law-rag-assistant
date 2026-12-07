@@ -127,6 +127,13 @@ export function HomePage({
               <button
                 type="button"
                 className="lx-nav-link"
+                onClick={() => onNavigate('/assistant/it-procedures')}
+              >
+                Thủ tục CNTT
+              </button>
+              <button
+                type="button"
+                className="lx-nav-link"
                 onClick={() => onNavigate('/assistant/judgement')}
               >
                 Bản án &amp; Án lệ
@@ -262,6 +269,13 @@ export function HomePage({
               onClick={() => handleMobileNav(() => onNavigate('/assistant/legal-document'))}
             >
               Tra cứu văn bản
+            </button>
+            <button
+              type="button"
+              className="lx-mobile-nav-item"
+              onClick={() => handleMobileNav(() => onNavigate('/assistant/it-procedures'))}
+            >
+              Thủ tục hành chính CNTT
             </button>
             <button
               type="button"
@@ -712,6 +726,9 @@ export function HomePage({
             </button>
             <button type="button" onClick={() => onNavigate('/assistant/legal-document')}>
               Tra cứu văn bản pháp luật
+            </button>
+            <button type="button" onClick={() => onNavigate('/assistant/it-procedures')}>
+              Thủ tục hành chính CNTT
             </button>
             <button type="button" onClick={() => onNavigate('/assistant/judgement')}>
               Tra cứu bản án &amp; án lệ

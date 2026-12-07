@@ -156,6 +156,7 @@ from workspace_tools import (
     list_legal_updates,
     match_precedents_for_articles,
     review_it_compliance_document,
+    search_it_administrative_procedures,
     search_legal_documents,
     search_precedents_catalog,
 )
@@ -184,6 +185,7 @@ _RATE_LIMITS = {
     "/precedents/search": (60, 60),
     "/legal/article-detail": (60, 60),
     "/legal/documents/search": (60, 60),
+    "/legal/procedures/search": (60, 60),
     "/legal/updates": (60, 60),
     "/support/contact": (10, 60),
     "/agent/tools": (60, 60),
@@ -774,6 +776,7 @@ class ChatRequest(BaseModel):
     as_of_date: date | None = Field(default=None, description="Ngày áp dụng quy định; mặc định ngày hiện tại")
     comparison_mode: bool = True
     history: list[HistoryItem] = Field(default_factory=list, max_length=10)
+    response_language: Literal["vi", "en"] = Field(default="vi")
 
 
 class PenaltySimulationRequest(BaseModel):
@@ -2977,6 +2980,12 @@ class LegalUpdatesResponse(_FlexibleResponseModel):
     items: list[dict[str, Any]]
 
 
+class LegalProceduresSearchResponse(_FlexibleResponseModel):
+    total: int
+    categories: list[dict[str, Any]]
+    items: list[dict[str, Any]]
+
+
 class PlatformStatsResponse(_FlexibleResponseModel):
     total_documents: int
     total_vectors: int
@@ -3049,6 +3058,7 @@ class ComplianceReviewResponse(_FlexibleResponseModel):
     llm_advisory: str | None = None
     pii_protection: dict[str, Any] | None = None
     clause_count: int | None = None
+    internal_rules_evaluated: int = 0
     redline_patch_markdown: str | None = None
     findings: list[dict[str, Any]]
 
@@ -4491,6 +4501,14 @@ def _prepare_retrieval_bundle(request: ChatRequest, *, force_live_llm: bool = Fa
         neural_context=neural_context,
         question=safe_prompt_question,
     )
+    if request.response_language == "en":
+        hybrid_prompt_text += (
+            "\n\n[LANGUAGE INSTRUCTION — ENGLISH LEGAL RESPONSE]\n"
+            "Write your entire final answer in clear, professional English tailored for IT/legal compliance teams "
+            "and foreign tech enterprises operating in Vietnam. You MUST preserve official Vietnamese legal document codes "
+            "and citations verbatim (e.g., 'Điều 23 Nghị định 13/2023/NĐ-CP', 'Luật 91/2025/QH15', 'Nghị định 174/2026/NĐ-CP') "
+            "and keep every deterministic VND penalty figure exactly as calculated by the Symbolic Engine above — never alter or invent amounts or article numbers.\n"
+        )
 
     naive_prompt_text = ""
     if request.comparison_mode:
@@ -4784,6 +4802,7 @@ async def _execute_chat(request: ChatRequest, *, force_live_llm: bool = False) -
         request.question.strip().lower(),
         bool(request.comparison_mode),
         as_of_cache_str,
+        request.response_language,
     )
     cached_res = _response_cache_get(_CHAT_CACHE, cache_key, 600.0) if not request.history else None
     if cached_res is not None:
@@ -4907,6 +4926,7 @@ async def chat_stream_endpoint(request: ChatRequest):
         request.question.strip().lower(),
         bool(request.comparison_mode),
         as_of_cache_str,
+        request.response_language,
     )
     cached_res = _response_cache_get(_CHAT_CACHE, cache_key, 600.0) if not request.history else None
     if cached_res is not None:
@@ -5467,6 +5487,7 @@ class ComplianceReviewRequest(BaseModel):
     subject: str = Field(default="ORGANIZATION", max_length=32)
     as_of_date: str | None = Field(default=None, max_length=32)
     use_llm: bool = Field(default=False)
+    internal_policy_text: str | None = Field(default=None, max_length=20_000)
 
 
 class LegalDraftRequest(BaseModel):
@@ -5684,6 +5705,7 @@ def compliance_review_endpoint(request: ComplianceReviewRequest):
             neo4j_driver=neo4j_driver,
             llm=llm,
             use_llm=request.use_llm,
+            internal_policy_text=request.internal_policy_text,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -5760,6 +5782,16 @@ def legal_documents_search_endpoint(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/legal/procedures/search", response_model=LegalProceduresSearchResponse)
+def legal_procedures_search_endpoint(
+    q: str = "",
+    category: str = "ALL",
+    limit: int = Query(default=20, ge=1, le=50),
+):
+    limit_int = int(limit if isinstance(limit, int) else getattr(limit, "default", 20) or 20)
+    return search_it_administrative_procedures(query=q, category=category, limit=limit_int)
 
 
 @app.get("/legal/updates", response_model=LegalUpdatesResponse)
