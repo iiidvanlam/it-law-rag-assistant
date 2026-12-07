@@ -206,6 +206,38 @@ class LegalParserMetadataTests(unittest.TestCase):
             (30_000_000, 50_000_000),
         )
 
+    def test_read_docx_xml_fallback_handles_backslash_entry_names_on_python312(self):
+        import legal_parser
+
+        sample_xml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            b"<w:body><w:p><w:r><w:t>"
+            + "Điều 95. Phạt tiền từ 20.000.000 đồng đến 30.000.000 đồng.".encode("utf-8")
+            + b"</w:t></w:r></w:p></w:body></w:document>"
+        )
+
+        class _BackslashZipArchive:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def namelist(self):
+                return ["[Content_Types].xml", r"docProps\app.xml", r"word\document.xml"]
+
+            def read(self, member):
+                if member != r"word\document.xml":
+                    raise KeyError(f"There is no item named '{member}' in the archive")
+                return sample_xml
+
+        with patch("legal_parser.zipfile.ZipFile", return_value=_BackslashZipArchive()):
+            text = legal_parser._read_docx_xml_fallback(Path("dummy.docx"))
+
+        self.assertIn("Điều 95", text)
+        self.assertIn("20.000.000", text)
+
 
 if __name__ == "__main__":
     unittest.main()

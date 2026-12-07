@@ -910,7 +910,15 @@ def _read_docx_xml_fallback(path: Path) -> str:
     body_tag = f"{w_ns}body"
 
     with zipfile.ZipFile(path) as archive:
-        xml_bytes = archive.read("word/document.xml")
+        doc_member = next(
+            (
+                name
+                for name in archive.namelist()
+                if name.replace("\\", "/").lstrip("/").lower() == "word/document.xml"
+            ),
+            "word/document.xml",
+        )
+        xml_bytes = archive.read(doc_member)
 
     root = ET.fromstring(xml_bytes)
     body = root.find(body_tag)
