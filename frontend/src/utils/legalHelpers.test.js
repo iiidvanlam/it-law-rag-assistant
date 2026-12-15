@@ -19,6 +19,7 @@ import {
   getSpeechRecognitionConstructor,
   formatSpeechErrorMessage,
   countComposerWords,
+  formatPrecedentStatusLabel,
 } from './legalHelpers.js';
 
 test('parseStatuteTarget extracts docCode and articleNumber from STATUTE source_id', () => {
@@ -351,4 +352,24 @@ test('countComposerWords counts words accurately for empty, Vietnamese, and mult
   assert.equal(countComposerWords('   \n\t  '), 0);
   assert.equal(countComposerWords('Luật Bảo vệ dữ liệu cá nhân 2025'), 8);
   assert.equal(countComposerWords('Điều 23\nNghị định 13/2023/NĐ-CP'), 5);
+});
+
+test('cleanLegalMarkdown repairs broken OCR Vietnamese syllables and duplicate semicolons', () => {
+  const dirty = 'Cung cấp không đầy đủ ho ặc không chính xác quy đ ịnh vi ph ạm trách nhi ệm đi ện tử;; thực hi ện ngay.';
+  const cleaned = cleanLegalMarkdown(dirty);
+  assert.match(cleaned, /hoặc/);
+  assert.match(cleaned, /quy định/);
+  assert.match(cleaned, /vi phạm/);
+  assert.match(cleaned, /trách nhiệm/);
+  assert.match(cleaned, /điện tử/);
+  assert.match(cleaned, /thực hiện/);
+  assert.doesNotMatch(cleaned, /;;/);
+});
+
+test('formatPrecedentStatusLabel maps ACTIVE/WITHDRAWN/UNKNOWN to clean Vietnamese labels', () => {
+  assert.equal(formatPrecedentStatusLabel('ACTIVE'), 'Còn hiệu lực');
+  assert.equal(formatPrecedentStatusLabel('WITHDRAWN'), 'Đã bãi bỏ');
+  assert.equal(formatPrecedentStatusLabel('UNKNOWN'), 'Án lệ tham khảo');
+  assert.equal(formatPrecedentStatusLabel(''), 'Án lệ tham khảo');
+  assert.equal(formatPrecedentStatusLabel(null), 'Án lệ tham khảo');
 });

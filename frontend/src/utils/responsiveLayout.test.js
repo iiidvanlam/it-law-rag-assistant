@@ -136,3 +136,17 @@ test('frontend has no Capacitor or Android mobile app dependencies, scripts, or 
   assert.equal(fs.existsSync(path.resolve(__dirname, '..', '..', 'android')), false);
   assert.equal(fs.existsSync(path.resolve(__dirname, '..', '..', 'capacitor.config.json')), false);
 });
+
+test('App.css defines distinct high-contrast bold and heading rules inside .markdown-prose', () => {
+  assert.match(appCss, /\.markdown-prose\s+strong\s*\{[^}]*font-weight:\s*[78]00/s);
+  assert.match(appCss, /\.dark-theme\s+\.markdown-prose\s+strong\s*\{[^}]*color:/s);
+  assert.match(appCss, /html\[data-theme=['"]light['"]\]\s+\.markdown-prose\s+strong\s*\{[^}]*color:/s);
+});
+
+test('Chat welcome screen avoids internal tech jargon, stacks suggestion card headers, and formats precedent status cleanly', () => {
+  assert.equal(appJsx.includes('PGVector 3072'), false, 'Welcome subtitle should not expose PGVector 3072 jargon');
+  assert.equal(appJsx.includes('Rule Engine tất định'), false, 'Welcome subtitle should not expose Rule Engine jargon');
+  assert.equal(appJsx.includes('Symbolic Guardrail'), false, 'Sample card tag should not expose Symbolic Guardrail jargon');
+  assert.equal(appJsx.includes('formatPrecedentStatusLabel('), true, 'Sources drawer should format precedent status via helper');
+  assert.match(appCss, /\.starter-card-top\s*\{[^}]*flex-direction:\s*column/s);
+});

@@ -18,6 +18,37 @@ _CURRENCY_FINE_PATTERN = re.compile(
 )
 
 
+def _answer_contains_calc_amounts(answer: str, calc_res: dict[str, Any]) -> bool:
+    """Kiểm tra câu trả lời đã chứa đủ khung số tiền tính toán tất định hay chưa (bỏ qua ký tự Markdown **)."""
+    plain = re.sub(r"[*_`]", "", answer or "")
+    disp = str(calc_res.get("display") or "").strip()
+    if disp and disp in plain:
+        return True
+
+    endpoints = [
+        amt
+        for amt in (calc_res.get("min_amount"), calc_res.get("max_amount"))
+        if isinstance(amt, (int, float)) and amt > 0
+    ]
+    if not endpoints:
+        return False
+
+    lower_plain = plain.lower()
+    for amt in endpoints:
+        amt_int = int(round(amt))
+        dot_str = f"{amt_int:,}".replace(",", ".")
+        comma_str = f"{amt_int:,}"
+        matched = (dot_str in plain) or (comma_str in plain)
+        if not matched and amt_int >= 1_000_000 and amt_int % 1_000_000 == 0:
+            millions = amt_int // 1_000_000
+            matched = bool(
+                re.search(rf"\b{millions}\s*(?:triệu|tr\b|-|\s*đến\s*\d+\s*triệu)", lower_plain)
+            )
+        if not matched:
+            return False
+    return True
+
+
 def _verify_and_guard_llm_output(answer: str, bundle: dict[str, Any]) -> str:
     """Hậu kiểm câu trả lời của LLM trước khi trả về cho người dùng."""
     if not answer or not isinstance(answer, str):
@@ -86,16 +117,27 @@ def _verify_and_guard_llm_output(answer: str, bundle: dict[str, Any]) -> str:
                     "hoặc xử lý hình sự nếu đủ yếu tố cấu thành.*"
                 )
 
-    # 3. Kiểm tra tính chuẩn xác của Khung phạt tất định (Math Verification)
+    # 3. Kiểm tra tính chuẩn xác của Khung phạt tất định (Math Verification — chỉ đối chiếu hành vi chính/được hỏi)
     if penalty_calcs and not has_under_14 and not has_14_to_16:
-        # Đảm bảo số liệu của Symbolic Engine luôn hiện diện rõ ràng nếu câu trả lời bị thiếu hoặc sai lệch
-        for calc in penalty_calcs:
+        requested_arts = {str(a).lower() for a in ((symbolic.get("facts") or {}).get("article_refs") or [])}
+        has_crag_multi = any(s.get("rule") == "CRAG_MULTI_ACTION_DECOMPOSITION" for s in rule_steps)
+        if requested_arts:
+            primary_calcs = [
+                c for c in penalty_calcs if str(c.get("article_number") or "").lower() in requested_arts
+            ] or penalty_calcs[:1]
+        elif has_crag_multi:
+            primary_calcs = penalty_calcs[:2]
+        else:
+            primary_calcs = penalty_calcs[:1]
+
+        for calc in primary_calcs:
             calcs_list = calc.get("calculations") or calc.get("results") or []
             for r in calcs_list:
-                if r.get("applicable") and r.get("display") and r.get("display") not in answer:
+                if r.get("applicable") and r.get("display") and not _answer_contains_calc_amounts(answer, r):
                     disp = r.get("display")
                     subj = r.get("subject_label", "Đối tượng")
-                    if f"Khung phạt áp dụng cho {subj}:" not in answer and disp != "?":
-                        answer += f"\n\n📌 **Khung phạt chuẩn hóa (Symbolic Engine):** Đối với {subj}: {disp}."
+                    if "Khung phạt chuẩn hóa" not in answer or f"Đối với {subj}:" not in answer:
+                        if disp != "?":
+                            answer += f"\n\n📌 **Khung phạt chuẩn hóa (Symbolic Engine):** Đối với **{subj}**: **{disp}**."
 
     return answer

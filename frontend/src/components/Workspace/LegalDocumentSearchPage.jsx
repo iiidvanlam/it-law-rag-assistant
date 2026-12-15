@@ -18,6 +18,7 @@ const DOC_TYPE_OPTIONS = [
   { value: 'ALL', label: 'Tất cả loại văn bản' },
   { value: 'LAW', label: 'Luật' },
   { value: 'DECREE', label: 'Nghị định' },
+  { value: 'OFFICIAL_LETTER', label: 'Công văn' },
   { value: 'CONSOLIDATED', label: 'Văn bản hợp nhất' },
   { value: 'CODE', label: 'Bộ luật' },
 ];

@@ -41,7 +41,8 @@ DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 OPENROUTER_CHAT_MODEL = os.getenv("OPENROUTER_CHAT_MODEL", "deepseek/deepseek-chat")
-LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", os.getenv("OPENROUTER_MAX_TOKENS", "2048")))
+GEMINI_CHAT_MODEL = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", os.getenv("OPENROUTER_MAX_TOKENS", "900")))
 LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
 
 
@@ -53,7 +54,7 @@ def create_llm(temperature: float = 0.0, timeout: int | None = None, max_tokens:
     deepseek_key = os.getenv("DEEPSEEK_API_KEY")
     openrouter_key = os.getenv("OPENROUTER_API_KEY")
     limit_tokens = max_tokens or int(
-        os.getenv("LLM_MAX_TOKENS", os.getenv("OPENROUTER_MAX_TOKENS", "2048"))
+        os.getenv("LLM_MAX_TOKENS", os.getenv("OPENROUTER_MAX_TOKENS", "900"))
     )
     request_timeout = timeout if timeout is not None else LLM_TIMEOUT_SECONDS
     request_retries = int(os.getenv("LLM_MAX_RETRIES", "1"))
@@ -81,6 +82,29 @@ def create_llm(temperature: float = 0.0, timeout: int | None = None, max_tokens:
     raise RuntimeError(
         "Thiếu khóa LLM. Khai báo DEEPSEEK_API_KEY hoặc OPENROUTER_API_KEY trong backend/.env."
     )
+
+
+def create_fallback_llm(temperature: float = 0.1, max_tokens: int = 900):
+    """Khởi tạo LLM dự phòng bằng Google Gemini khi OpenRouter/DeepSeek hết credit (402) hoặc giới hạn (429)."""
+    load_dotenv(BACKEND_DIR / ".env", override=True)
+    api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    if not api_key:
+        return None
+    try:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        model_name = os.getenv("GEMINI_CHAT_MODEL", GEMINI_CHAT_MODEL)
+        kwargs: dict[str, object] = {
+            "model": model_name,
+            "google_api_key": api_key,
+            "max_output_tokens": max_tokens,
+            "timeout": 25,
+        }
+        if "3.5" not in model_name:
+            kwargs["temperature"] = temperature
+        return ChatGoogleGenerativeAI(**kwargs)
+    except Exception:
+        return None
 
 
 @lru_cache(maxsize=1)

@@ -508,7 +508,7 @@ class Batch14RegressionTests(unittest.TestCase):
         for code in ("91/2025/QH15", "93/2025/QH15", "356/2025/NĐ-CP"):
             self.assertIn(code, main._CURRENT_DOC_CODES)
 
-        self.assertEqual(config.LLM_MAX_TOKENS, 2048)
+        self.assertEqual(config.LLM_MAX_TOKENS, 900)
 
 
 class Batch16RegressionTests(unittest.TestCase):

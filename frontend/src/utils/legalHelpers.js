@@ -51,7 +51,15 @@ export function formatRuleBadge(ruleCode) {
 export function cleanLegalMarkdown(rawText) {
   if (!rawText) return '';
   let text = String(rawText);
-  text = text.replace(/pháp lu ật/gi, 'pháp luật');
+  text = text
+    .replace(/pháp\s+lu\s+ật/gi, 'pháp luật')
+    .replace(/ho\s+ặc/gi, 'hoặc')
+    .replace(/quy\s+đ\s+ịnh/gi, 'quy định')
+    .replace(/vi\s+ph\s+ạm/gi, 'vi phạm')
+    .replace(/trách\s+nhi\s+ệm/gi, 'trách nhiệm')
+    .replace(/đi\s+ện\s+tử/gi, 'điện tử')
+    .replace(/thực\s+hi\s+ện/gi, 'thực hiện')
+    .replace(/\s*;;+\s*/g, '; ');
   text = text.replace(/^(\s*-\s+Hành vi:[^\n]*?)\s+Căn cứ:\s*/gm, '$1\n  + Căn cứ: ');
   text = text.replace(/^(\s*(?:\+\s+)?Căn cứ:[^\n]*?)\s+Hiệu lực:\s*/gm, '$1\n  + Hiệu lực: ');
   text = text.replace(/^\s*Căn cứ:\s*/gm, '  + Căn cứ: ');
@@ -377,4 +385,11 @@ export function countComposerWords(text = '') {
   const trimmed = String(text || '').trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).filter(Boolean).length;
+}
+
+export function formatPrecedentStatusLabel(status = '') {
+  const normalized = String(status || '').trim().toUpperCase();
+  if (normalized === 'ACTIVE') return 'Còn hiệu lực';
+  if (normalized === 'WITHDRAWN') return 'Đã bãi bỏ';
+  return 'Án lệ tham khảo';
 }

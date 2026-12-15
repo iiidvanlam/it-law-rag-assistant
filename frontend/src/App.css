@@ -234,8 +234,8 @@
 
 /* Welcome Screen */
 .chatgpt-welcome {
-  max-width: 840px;
-  margin: 36px auto 0 auto;
+  max-width: 860px;
+  margin: 12px auto 0 auto;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -249,15 +249,15 @@
 }
 
 .welcome-badge-hero {
-  width: 68px;
-  height: 68px;
-  border-radius: 22px;
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
   background: var(--brand-gradient);
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
   box-shadow: var(--shadow-glow);
   position: relative;
 }
@@ -266,7 +266,7 @@
   content: '';
   position: absolute;
   inset: -4px;
-  border-radius: 26px;
+  border-radius: 22px;
   background: var(--brand-gradient);
   opacity: 0.35;
   filter: blur(8px);
@@ -274,27 +274,27 @@
 }
 
 .welcome-heading {
-  font-size: 27px;
+  font-size: 24px;
   font-weight: 800;
-  letter-spacing: -0.6px;
+  letter-spacing: -0.5px;
   color: var(--text-main);
-  margin-bottom: 12px;
-  line-height: 1.3;
+  margin-bottom: 10px;
+  line-height: 1.28;
 }
 
 .starter-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  margin-top: 28px;
+  margin-top: 14px;
 }
 
 .starter-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px 18px;
+  padding: 13px 15px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
@@ -312,25 +312,29 @@
 
 .starter-card-top {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
 }
 
 .starter-card-title {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--text-main);
+  line-height: 1.3;
 }
 
 .starter-card-tag {
   font-size: 10.5px;
   font-weight: 600;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: var(--radius-full);
-  background: rgba(99, 102, 241, 0.1);
-  color: var(--brand-primary);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .starter-card-desc {
@@ -511,13 +515,19 @@
 .markdown-prose h2 { font-size: 17px; }
 .markdown-prose h3 { font-size: 15px; }
 
+.markdown-prose strong {
+  font-weight: 800;
+  color: #0f172a;
+}
+
 .markdown-prose ul, .markdown-prose ol {
   padding-left: 22px;
   margin-bottom: 12px;
 }
 
 .markdown-prose li {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+  line-height: 1.6;
 }
 
 .markdown-prose blockquote {
@@ -2818,11 +2828,11 @@
 }
 
 .lx-ws-welcome-sub {
-  margin: -0.5rem 0 1.5rem;
+  margin: -0.15rem 0 0.75rem;
   max-width: 40rem;
   text-align: center;
-  font-size: 0.94rem;
-  line-height: 1.6;
+  font-size: 0.9rem;
+  line-height: 1.5;
   color: #cbd5e1;
 }
 
@@ -2908,4 +2918,49 @@
   color: #7dd3fc;
   border: 1px solid rgba(56, 189, 248, 0.35);
   white-space: nowrap;
+}
+
+/* High-contrast Legal AI Typography in Dark Workspace */
+.dark-theme .markdown-prose strong {
+  color: #7dd3fc;
+  font-weight: 800;
+}
+
+.dark-theme .markdown-prose h3 {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f8fafc;
+  border-left: 3px solid #38bdf8;
+  padding-left: 10px;
+  margin: 16px 0 8px 0;
+}
+
+.dark-theme .markdown-prose h3:first-child {
+  margin-top: 2px;
+}
+
+.dark-theme .markdown-prose em {
+  color: #cbd5e1;
+}
+
+/* Light-mode safety contrast if html[data-theme="light"] renders markdown prose */
+html[data-theme='light'] .markdown-prose,
+html[data-theme='light'] .markdown-prose p,
+html[data-theme='light'] .markdown-prose li {
+  color: #1e293b;
+}
+
+html[data-theme='light'] .markdown-prose strong {
+  color: #0369a1;
+  font-weight: 800;
+}
+
+html[data-theme='light'] .markdown-prose h3 {
+  color: #0f172a;
+  border-left: 3px solid #2563eb;
+  padding-left: 10px;
+}
+
+html[data-theme='light'] .markdown-prose em {
+  color: #475569;
 }

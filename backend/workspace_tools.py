@@ -994,7 +994,12 @@ def generate_suggested_followups(
     src_list = sources or []
     suggestions: list[str] = []
 
-    if reasoning.get("guardrail_blocked"):
+    is_guardrail = bool(reasoning.get("guardrail_blocked")) or any(
+        str(step.get("rule") or "").upper().endswith("_GUARDRAIL")
+        for step in (reasoning.get("rule_steps") or [])
+        if isinstance(step, dict)
+    )
+    if is_guardrail:
         return [
             "Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 nghiêm cấm những hành vi nào?",
             "Cá nhân đăng tin sai sự thật trên mạng xã hội bị phạt bao nhiêu tiền theo Nghị định 174/2026/NĐ-CP?",
@@ -2275,6 +2280,8 @@ def _infer_doc_type_label(doc_code: str, doc_type: str) -> tuple[str, str]:
         return "CONSOLIDATED", "Văn bản hợp nhất"
     if "100/2015/QH13" in upper or "91/2015/QH13" in upper:
         return "CODE", "Bộ luật"
+    if doc_type == "OFFICIAL_LETTER" or "CP-KGVX" in upper or "/CV-" in upper:
+        return "OFFICIAL_LETTER", "Công văn"
     if doc_type == "LAW" or "QH" in upper:
         return "LAW", "Luật"
     if doc_type == "DECREE" or "NĐ-CP" in upper or "CP-" in upper:
@@ -2290,7 +2297,9 @@ def _infer_it_domain(doc_code: str, title: str) -> str:
         return "Giao dịch điện tử"
     if any(k in combined for k in ("an ninh mang", "an toan thong tin", "24/2018", "116/2025", "86/2015", "85/2016", "bi mat nha nuoc", "117/2025", "hinh su", "100/2015")):
         return "An ninh mạng & Hình sự"
-    if any(k in combined for k in ("vien thong", "tan so", "buu chinh", "24/2023", "163/2024", "42/2009", "49/2010", "07/2022", "131/2025")):
+    if any(k in combined for k in ("so huu tri tue", "07/2022", "131/2025")):
+        return "Sở hữu trí tuệ & Phần mềm"
+    if any(k in combined for k in ("vien thong", "tan so", "buu chinh", "24/2023", "163/2024", "42/2009", "49/2010")):
         return "Viễn thông & Tần số"
     if any(k in combined for k in ("xu phat", "xu ly vi pham hanh chinh", "15/2012", "15/2020", "174/2026", "14/2022", "211/2025", "147/2024", "quang cao", "75/2025", "bao chi", "126/2025")):
         return "Xử phạt & Mạng xã hội"

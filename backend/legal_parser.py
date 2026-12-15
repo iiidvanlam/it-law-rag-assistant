@@ -124,7 +124,7 @@ DOCUMENT_REGISTRY: list[dict[str, Any]] = [
         "code": "48/CP-KGVX",
         "title": "Công văn 48/CP-KGVX năm 2020 đính chính Nghị định 15/2020/NĐ-CP",
         "short": "Công văn 48/CP-KGVX (Đính chính NĐ 15/2020)",
-        "type": "DECREE",
+        "type": "OFFICIAL_LETTER",
     },
     {
         "pattern": r"24-2018|Luật-An-ninh-mạng-2018",

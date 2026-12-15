@@ -37,6 +37,7 @@ import {
   formatSpeechErrorMessage,
   getSpeechRecognitionConstructor,
   countComposerWords,
+  formatPrecedentStatusLabel,
 } from './utils/legalHelpers';
 
 const HomePage = lazy(() =>
@@ -145,7 +146,7 @@ const SAMPLE_QUESTIONS = [
   },
   {
     title: 'Văn bản không có trong kho',
-    tag: 'Symbolic Guardrail',
+    tag: 'Kiểm tra văn bản',
     text: 'Theo Nghị định 9999/2025/NĐ-CP thì hành vi bình luận xúc phạm người khác trên Facebook bị phạt bao nhiêu tiền?'
   },
   {
@@ -1262,8 +1263,8 @@ function App() {
                       Chào {currentUser?.full_name?.split(' ').slice(-1)[0] || 'bạn'}! LexIT có thể giúp gì về Pháp luật CNTT hôm nay?
                     </h1>
                     <p className="lx-ws-welcome-sub">
-                      Truy vấn trực tiếp PGVector 3072 chiều kết hợp Rule Engine tất định để tính mức phạt,
-                      kiểm soát hiệu lực văn bản theo ngày và rà soát chứng cứ OCR.
+                      Tra cứu nhanh quy định chuyên ngành, tính khung phạt theo chủ thể và mốc hiệu lực,
+                      đối chiếu trích dẫn văn bản gốc và rà soát tài liệu chứng cứ.
                     </p>
 
                     <div className="starter-grid">
@@ -1659,7 +1660,7 @@ function App() {
                           <div className="source-article">{src.article}</div>
                           {src.source_type === 'PRECEDENT' && (
                             <div className="source-effective-date">
-                              Quyết định ngày {src.decision_date || 'không rõ'} • trạng thái: {src.status || 'chưa xác minh'}
+                              Quyết định ngày {src.decision_date || 'không rõ'} • {formatPrecedentStatusLabel(src.status)}
                             </div>
                           )}
                           {(src.effective_from || src.effective_to) && (
