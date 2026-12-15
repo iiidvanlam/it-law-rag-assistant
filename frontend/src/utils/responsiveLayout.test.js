@@ -150,3 +150,22 @@ test('Chat welcome screen avoids internal tech jargon, stacks suggestion card he
   assert.equal(appJsx.includes('formatPrecedentStatusLabel('), true, 'Sources drawer should format precedent status via helper');
   assert.match(appCss, /\.starter-card-top\s*\{[^}]*flex-direction:\s*column/s);
 });
+
+test('frontend has zero mobile-app safe-area CSS hacks, zero PGVector UI copy, PII-redacted titles, and template-specific draft defaults', () => {
+  const homeCss = fs.readFileSync(path.resolve(__dirname, '..', 'components', 'Landing', 'HomePage.css'), 'utf8');
+  const profileCss = fs.readFileSync(path.resolve(__dirname, '..', 'components', 'Profile', 'ProfileLayout.css'), 'utf8');
+  const workspaceShellCss = fs.readFileSync(path.resolve(__dirname, '..', 'components', 'Workspace', 'WorkspaceShell.css'), 'utf8');
+  const modalsJsx = fs.readFileSync(path.resolve(__dirname, '..', 'LegalWorkspaceModals.jsx'), 'utf8');
+  const docSearchJsx = fs.readFileSync(path.resolve(__dirname, '..', 'components', 'Workspace', 'LegalDocumentSearchPage.jsx'), 'utf8');
+
+  const allCss = [indexCss, appCss, homeCss, profileCss, workspaceShellCss].join('\n');
+  assert.doesNotMatch(allCss, /safe-area-inset|--safe-top|--safe-bottom/i);
+  assert.equal(modalsJsx.includes('(App / Website)'), false, 'Draft template should not mention mobile App');
+  assert.equal(modalsJsx.includes('PGVector'), false, 'Article drawer should not expose PGVector jargon');
+  assert.equal(docSearchJsx.includes('PGVector'), false, 'Legal document page should not expose PGVector jargon');
+  assert.equal(appJsx.includes('redactPiiForTitle('), true, 'Conversation titles must redact PII before saving');
+  assert.equal(modalsJsx.includes('defaultScope:'), true, 'DRAFT_TEMPLATES should define per-template defaults');
+  assert.equal(appJsx.includes('createNewConversation'), false, 'App.jsx must not reference undefined createNewConversation');
+  assert.equal(appJsx.includes('createBlankConversation()'), true, 'App.jsx must use createBlankConversation() for fresh threads');
+  assert.equal(appJsx.includes("evt.type === 'reset'"), true, 'Stream reader must reset partial text on mid-stream failover');
+});

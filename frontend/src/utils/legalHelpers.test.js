@@ -20,6 +20,7 @@ import {
   formatSpeechErrorMessage,
   countComposerWords,
   formatPrecedentStatusLabel,
+  redactPiiForTitle,
 } from './legalHelpers.js';
 
 test('parseStatuteTarget extracts docCode and articleNumber from STATUTE source_id', () => {
@@ -372,4 +373,14 @@ test('formatPrecedentStatusLabel maps ACTIVE/WITHDRAWN/UNKNOWN to clean Vietname
   assert.equal(formatPrecedentStatusLabel('UNKNOWN'), 'Án lệ tham khảo');
   assert.equal(formatPrecedentStatusLabel(''), 'Án lệ tham khảo');
   assert.equal(formatPrecedentStatusLabel(null), 'Án lệ tham khảo');
+});
+
+test('redactPiiForTitle masks phone numbers, CCCD, and emails while preserving statute codes', () => {
+  const raw = 'Tôi tên Nguyễn Văn A, SĐT 0912345678, CCCD 001200012345, email test@gmail.com hỏi Điều 95 NĐ 174/2026/NĐ-CP';
+  const safe = redactPiiForTitle(raw);
+  assert.equal(safe.includes('0912345678'), false);
+  assert.equal(safe.includes('001200012345'), false);
+  assert.equal(safe.includes('test@gmail.com'), false);
+  assert.match(safe, /174\/2026\/NĐ-CP/);
+  assert.match(safe, /Điều 95/);
 });

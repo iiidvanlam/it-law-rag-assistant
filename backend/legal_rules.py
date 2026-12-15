@@ -182,8 +182,13 @@ LAW_NAME_HINTS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"luật\s+tần\s+số\s+vô\s+tuyến\s+điện", re.IGNORECASE), "42/2009/QH12"),
     (re.compile(r"luật\s+(?:số\s+)?20/2026/QH16|luật\s+sửa\s+đổi(?:,\s*bổ\s+sung)?\s+(?:một\s+số\s+điều\s+của\s+)?luật\s+tần\s+số", re.IGNORECASE), "20/2026/QH16"),
     (re.compile(r"nghị\s+định\s+(?:số\s+)?248/2026", re.IGNORECASE), "248/2026/NĐ-CP"),
-    (re.compile(r"bộ\s+luật\s+hình\s+sự", re.IGNORECASE), "100/2015/QH13"),
-    (re.compile(r"bộ\s+luật\s+dân\s+sự", re.IGNORECASE), "91/2015/QH13"),
+    (re.compile(r"bộ\s+luật\s+hình\s+sự|penal\s+code|criminal\s+code", re.IGNORECASE), "100/2015/QH13"),
+    (re.compile(r"bộ\s+luật\s+dân\s+sự|civil\s+code", re.IGNORECASE), "91/2015/QH13"),
+    (re.compile(r"personal\s+data\s+protection\s+law", re.IGNORECASE), "91/2025/QH15"),
+    (re.compile(r"cybersecurity\s+law\s*2025", re.IGNORECASE), "116/2025/QH15"),
+    (re.compile(r"cybersecurity\s+law\s*2018", re.IGNORECASE), "24/2018/QH14"),
+    (re.compile(r"electronic\s+transactions?\s+law", re.IGNORECASE), "20/2023/QH15"),
+    (re.compile(r"digital\s+transformation\s+law", re.IGNORECASE), "148/2025/QH15"),
 ]
 
 # Quy tắc độ tuổi - Luật Xử lý vi phạm hành chính 2012 (sửa đổi 2020).
@@ -232,7 +237,8 @@ _NON_ACTOR_CONTEXT_PATTERN = re.compile(
 )
 _ORG_PATTERN = re.compile(
     r"\b(công ty|doanh nghiệp|cơ quan|đơn vị|tập đoàn|pháp nhân|nhà mạng|nhà cung cấp|"
-    r"ngân hàng|cửa hàng|chi nhánh|startup|website của công ty|fanpage của công ty)"
+    r"ngân hàng|cửa hàng|chi nhánh|startup|website của công ty|fanpage của công ty|"
+    r"organization|organisation|company|enterprise|corporation|business|legal entity|platform operator)"
     r"(\s+(của\s+)?(tôi|mình|chúng tôi|em|anh|chị|bạn))?\b",
     re.IGNORECASE,
 )
@@ -242,7 +248,8 @@ _ORG_ENTITY_PATTERN = re.compile(
 )
 _IND_PATTERN = re.compile(
     r"\b(cá nhân|tôi|mình|em|anh|chị|người dùng|nhân viên|học sinh|sinh viên|công dân|"
-    r"người chơi|một người|người nào|ai đó|bạn)\b",
+    r"người chơi|một người|người nào|ai đó|bạn|"
+    r"individual|person|citizen|student|employee|minor)\b",
     re.IGNORECASE,
 )
 # Loại bỏ cụm xưng hô xã giao khi đặt câu hỏi ("cho tôi hỏi", "em xin hỏi"...) trước khi nhận diện chủ thể
@@ -267,17 +274,17 @@ _EXACT_AGE_PATTERN = re.compile(r"(?<!dưới\s)(?<!dưới\s\s)\b(\d{1,2})\s*tu
 _MINOR_PATTERN = re.compile(r"\b(trẻ em|vị thành niên|chưa thành niên)\b", re.IGNORECASE)
 _CHILD_KEYWORD_PATTERN = re.compile(r"\btrẻ\s+em\b", re.IGNORECASE)
 _MINOR_KEYWORD_PATTERN = re.compile(r"\b(?:vị\s+thành\s+niên|chưa\s+thành\s+niên)\b", re.IGNORECASE)
-_ARTICLE_PATTERN = re.compile(r"Điều\s+(\d{1,3})\s*([a-z]?)(?![\w])", re.IGNORECASE)
+_ARTICLE_PATTERN = re.compile(r"(?:Điều|Article)\s+(\d{1,3})\s*([a-z]?)(?![\w])", re.IGNORECASE)
 _DOC_CODE_PATTERN = re.compile(
     r"(\d+/\d{4}/(?:NĐ-CP|ND-CP|QH\d{1,2}|VBHN-[A-ZĐ0-9\-]+|TT-[A-ZĐ0-9\-]+|QĐ-[A-ZĐ0-9\-]+))",
     re.IGNORECASE,
 )
-# Nhánh 1: "Nghị định [số] N" (không kèm /YYYY)
-# Nhánh 2: Viết tắt kèm năm "NĐ [số] N/YYYY" hoặc "Nghị định [số] N/YYYY" (chưa có /NĐ-CP)
+# Nhánh 1: "Nghị định [số] N" hoặc "Decree [No.] N" (không kèm /YYYY)
+# Nhánh 2: Viết tắt kèm năm "NĐ [số] N/YYYY", "Nghị định [số] N/YYYY", "Decree [No.] N/YYYY" (chưa có /NĐ-CP)
 # Nhánh 3: Viết tắt có dấu gạch ngang tiếng Việt "NĐ [số] N" (chỉ Đ/đ, không bắt ASCII "ND" trong OCR sao kê)
 _DECREE_PATTERN = re.compile(
-    r"ngh[iị]\s*[dđ][iị]nh(?:\s+s[oố])?\s*(\d+)\b(?!\s*/\s*\d{4})"
-    r"|(?:ngh[iị]\s*[dđ][iị]nh|(?<![\w/])[Nn][Đđ])(?:\s+s[oố])?\s*(\d+)\s*/\s*(\d{4})\b(?!\s*/\s*(?:NĐ-CP|ND-CP))"
+    r"(?:ngh[iị]\s*[dđ][iị]nh(?:\s+s[oố])?|decree(?:\s+no\.?)?)\s*(\d+)\b(?!\s*/\s*\d{4})"
+    r"|(?:ngh[iị]\s*[dđ][iị]nh|(?<![\w/])[Nn][Đđ]|decree)(?:\s+(?:s[oố]|no\.?))?\s*(\d+)\s*/\s*(\d{4})\b(?!\s*/\s*(?:NĐ-CP|ND-CP))"
     r"|(?<![\w/])[Nn][Đđ](?:\s+s[oố])?\s*(\d+)\b(?!\s*/\s*\d{4})",
     re.IGNORECASE,
 )

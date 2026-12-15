@@ -198,6 +198,8 @@ export function WorkspaceSidebar({
         <div className="lx-ws-history-search">
           <Search size={13} aria-hidden="true" />
           <input
+            id="lexit-history-search"
+            name="historySearch"
             type="text"
             value={historySearch}
             onChange={(e) => onHistorySearchChange(e.target.value)}
@@ -229,6 +231,8 @@ export function WorkspaceSidebar({
                 >
                   {renamingConvId === conv.id ? (
                     <input
+                      id={`lexit-conv-rename-${conv.id}`}
+                      name="conversationTitle"
                       type="text"
                       className="lx-ws-rename-input"
                       value={renameDraft}

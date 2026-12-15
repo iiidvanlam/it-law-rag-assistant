@@ -123,6 +123,8 @@ export function ITProceduresPage({
             <div className="lx-ws-pill-input-wrap">
               <Search size={18} className="lx-ws-pill-icon" aria-hidden="true" />
               <input
+                id="lexit-proc-search"
+                name="procedureQuery"
                 type="search"
                 className="lx-ws-pill-input"
                 value={query}

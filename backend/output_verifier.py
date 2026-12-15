@@ -130,14 +130,24 @@ def _verify_and_guard_llm_output(answer: str, bundle: dict[str, Any]) -> str:
         else:
             primary_calcs = penalty_calcs[:1]
 
+        is_en = str(bundle.get("response_language") or "vi").strip().lower() == "en"
         for calc in primary_calcs:
             calcs_list = calc.get("calculations") or calc.get("results") or []
             for r in calcs_list:
                 if r.get("applicable") and r.get("display") and not _answer_contains_calc_amounts(answer, r):
                     disp = r.get("display")
                     subj = r.get("subject_label", "Đối tượng")
-                    if "Khung phạt chuẩn hóa" not in answer or f"Đối với {subj}:" not in answer:
-                        if disp != "?":
+                    if disp != "?":
+                        if is_en:
+                            en_subj = (
+                                "Individual" if "cá nhân" in str(subj).lower()
+                                else "Organization" if "tổ chức" in str(subj).lower()
+                                else str(subj)
+                            )
+                            en_disp = str(disp).replace(".", ",").replace(" đồng", " VND")
+                            if "Statutory Fine Range" not in answer or f"For **{en_subj}**:" not in answer:
+                                answer += f"\n\n📌 **Statutory Fine Range (Symbolic Engine):** For **{en_subj}**: **{en_disp}**."
+                        elif "Khung phạt chuẩn hóa" not in answer or f"Đối với {subj}:" not in answer:
                             answer += f"\n\n📌 **Khung phạt chuẩn hóa (Symbolic Engine):** Đối với **{subj}**: **{disp}**."
 
     return answer

@@ -164,7 +164,7 @@ export function LegalDocumentSearchPage({
           <h1>Tìm kiếm văn bản pháp luật CNTT Việt Nam</h1>
           <p>
             Tra cứu trực tiếp kho văn bản quy phạm pháp luật Công nghệ thông tin, An ninh mạng &amp;
-            Dữ liệu cá nhân lưu trữ trong PostgreSQL PGVector.
+            Dữ liệu cá nhân hiện hành và lịch sử tại Việt Nam.
           </p>
         </header>
 
@@ -173,6 +173,8 @@ export function LegalDocumentSearchPage({
             <div className="lx-ws-pill-input-wrap">
               <Search size={18} className="lx-ws-pill-icon" aria-hidden="true" />
               <input
+                id="lexit-doc-search"
+                name="docQuery"
                 type="search"
                 className="lx-ws-pill-input"
                 value={query}
@@ -297,7 +299,7 @@ export function LegalDocumentSearchPage({
         {loading && results.length === 0 ? (
           <div className="lx-ws-loading-state" role="status" aria-busy="true">
             <Loader2 size={22} className="spin-icon" />
-            <span>Đang truy vấn kho văn bản PGVector...</span>
+            <span>Đang tra cứu kho văn bản pháp luật...</span>
           </div>
         ) : results.length === 0 ? (
           <div className="lx-ws-empty-results">

@@ -418,26 +418,41 @@ const DRAFT_TEMPLATES = [
     id: 'DATA_BREACH_72H',
     title: 'Thông báo sự cố lộ/lọt dữ liệu cá nhân (Trong 72 giờ)',
     desc: 'Gửi Cục An ninh mạng & chủ thể dữ liệu theo Điều 23 NĐ 13/2023/NĐ-CP & Luật 91/2025/QH15.',
+    defaultPartyA: 'Công ty Công nghệ ABC',
+    defaultPartyB: 'Cục An ninh mạng và PCTP sử dụng CNC (A05) / Chủ thể dữ liệu',
+    defaultScope: 'Phát hiện truy cập trái phép vào cơ sở dữ liệu tài khoản khách hàng qua API chưa xác thực.',
   },
   {
     id: 'PRIVACY_POLICY',
-    title: 'Chính sách Bảo mật & Xử lý Dữ liệu Cá nhân (App / Website)',
+    title: 'Chính sách Bảo mật & Xử lý Dữ liệu Cá nhân (Website / Hệ thống CNTT)',
     desc: 'Chuẩn Opt-in, Opt-out, DPIA/TIA theo Luật 91/2025/QH15, NĐ 356/2025/NĐ-CP & Luật 20/2023/QH15.',
+    defaultPartyA: 'Công ty Công nghệ ABC',
+    defaultPartyB: 'Người dùng dịch vụ & Đối tác hạ tầng đám mây',
+    defaultScope: 'Thu thập, lưu trữ và xử lý dữ liệu cá nhân của khách hàng đăng ký tài khoản trên website và hệ thống phần mềm.',
   },
   {
     id: 'CYBERCRIME_REPORT',
     title: 'Đơn trình báo Tấn công mạng / Giả mạo / Lừa đảo CNC',
     desc: 'Trình báo hành vi xâm nhập, ransomware, DDoS, giả mạo website kèm nhật ký chứng cứ số.',
+    defaultPartyA: 'Công ty Công nghệ ABC',
+    defaultPartyB: 'Phòng An ninh mạng và PCTP sử dụng CNC (PA05 / A05)',
+    defaultScope: 'Hệ thống máy chủ web bị tấn công DDoS và phát hiện tên miền giả mạo lừa đảo khách hàng.',
   },
   {
     id: 'SOFTWARE_DPA_CLAUSE',
     title: 'Phụ lục Điều khoản Bảo vệ Dữ liệu (DPA) cho Hợp đồng Phần mềm',
     desc: 'Ràng buộc Bên xử lý dữ liệu phần mềm/SaaS không mua bán data & báo cáo sự cố 72h.',
+    defaultPartyA: 'Công ty Công nghệ ABC (Bên Kiểm soát dữ liệu)',
+    defaultPartyB: 'Công ty Phần mềm Đối tác XYZ (Bên Xử lý dữ liệu / SaaS)',
+    defaultScope: 'Cung cấp dịch vụ phần mềm quản trị khách hàng (CRM/SaaS), lưu trữ và bảo mật dữ liệu người dùng tại Việt Nam.',
   },
   {
     id: 'ADMIN_PENALTY_EXPLANATION',
     title: 'Văn bản Giải trình Vi phạm Hành chính lĩnh vực CNTT',
     desc: 'Giải trình tình tiết giảm nhẹ và khắc phục hậu quả theo NĐ 15/2020 / NĐ 174/2026 / NĐ 330/2026.',
+    defaultPartyA: 'Công ty Công nghệ ABC',
+    defaultPartyB: 'Thanh tra Bộ Khoa học và Công nghệ / Sở chuyên ngành',
+    defaultScope: 'Giải trình biên bản làm việc về nội dung đăng tải thông tin trên trang thông tin điện tử và cam kết khắc phục.',
   },
 ];
 
@@ -452,9 +467,16 @@ export function LegalDraftingModal({
 }) {
   const [step, setStep] = useState(1);
   const [templateType, setTemplateType] = useState('DATA_BREACH_72H');
-  const [partyA, setPartyA] = useState('Công ty Công nghệ ABC');
-  const [partyB, setPartyB] = useState('Cục An ninh mạng và PCTP sử dụng CNC / Đối tác');
-  const [scope, setScope] = useState('Phát hiện truy cập trái phép vào cơ sở dữ liệu tài khoản khách hàng qua API chưa xác thực.');
+  const [partyA, setPartyA] = useState(DRAFT_TEMPLATES[0].defaultPartyA);
+  const [partyB, setPartyB] = useState(DRAFT_TEMPLATES[0].defaultPartyB);
+  const [scope, setScope] = useState(DRAFT_TEMPLATES[0].defaultScope);
+
+  const handleSelectTemplate = (tpl) => {
+    setTemplateType(tpl.id);
+    setPartyA(tpl.defaultPartyA);
+    setPartyB(tpl.defaultPartyB);
+    setScope(tpl.defaultScope);
+  };
   const [language, setLanguage] = useState('vi');
   const [asOfDate, setAsOfDate] = useState(defaultAsOfDate || '');
   const [useLlm, setUseLlm] = useState(false);
@@ -605,7 +627,7 @@ export function LegalDraftingModal({
                   key={tpl.id}
                   type="button"
                   className={`template-card ${templateType === tpl.id ? 'selected' : ''}`}
-                  onClick={() => setTemplateType(tpl.id)}
+                  onClick={() => handleSelectTemplate(tpl)}
                 >
                   <strong>{tpl.title}</strong>
                   <span>{tpl.desc}</span>
@@ -778,20 +800,29 @@ export function ArticleDetailDrawer({
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(false);
   const closeBtnRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useModalFocusManagement(Boolean(target), closeBtnRef);
 
+  const targetDocCode = target?.docCode || '';
+  const targetArticleNumber = target?.articleNumber || '';
+  const targetAsOf = target?.asOf || '';
+
   useEffect(() => {
-    if (!target) return undefined;
+    if (!targetDocCode || !targetArticleNumber) return undefined;
     let cancelled = false;
     const fetchDetail = async () => {
       setLoading(true);
       try {
         const res = await axios.get(`${apiBaseUrl}/legal/article-detail`, {
           params: {
-            doc_code: target.docCode,
-            article_number: target.articleNumber,
-            as_of_date: target.asOf || undefined,
+            doc_code: targetDocCode,
+            article_number: targetArticleNumber,
+            as_of_date: targetAsOf || undefined,
           },
           headers: apiHeaders,
         });
@@ -804,14 +835,14 @@ export function ArticleDetailDrawer({
     };
     fetchDetail();
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current?.();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       cancelled = true;
       window.removeEventListener('keydown', onKey);
     };
-  }, [target, apiBaseUrl, apiHeaders, onClose]);
+  }, [targetDocCode, targetArticleNumber, targetAsOf, apiBaseUrl, apiHeaders]);
 
   if (!target) return null;
 
@@ -846,7 +877,7 @@ export function ArticleDetailDrawer({
         {loading ? (
           <div className="drawer-loading">
             <Loader2 size={20} className="spin-icon" />
-            <span>Đang truy xuất toàn văn & lược đồ hiệu lực từ PGVector / Neo4j...</span>
+            <span>Đang tải toàn văn điều luật và lược đồ hiệu lực...</span>
           </div>
         ) : detail ? (
           <div className="drawer-body">
@@ -965,9 +996,12 @@ export function ArticleDetailDrawer({
                 type="button"
                 className="workspace-btn primary"
                 onClick={() => {
-                  onAskAboutArticle(
-                    `Phân tích chi tiết điều kiện áp dụng và mức xử phạt theo Điều ${target.articleNumber} ${target.docCode}`
-                  );
+                  const hasPenalties =
+                    Array.isArray(detail.penalties) && detail.penalties.length > 0;
+                  const prompt = hasPenalties
+                    ? `Phân tích chi tiết điều kiện áp dụng và mức xử phạt theo Điều ${target.articleNumber} ${target.docCode}`
+                    : `Phân tích chi tiết nội dung, phạm vi áp dụng và nghĩa vụ pháp lý tại Điều ${target.articleNumber} ${target.docCode}`;
+                  onAskAboutArticle(prompt);
                   onClose();
                 }}
               >

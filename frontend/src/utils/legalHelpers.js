@@ -393,3 +393,14 @@ export function formatPrecedentStatusLabel(status = '') {
   if (normalized === 'WITHDRAWN') return 'Đã bãi bỏ';
   return 'Án lệ tham khảo';
 }
+
+export function redactPiiForTitle(text = '') {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  return raw
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[Email]')
+    .replace(/(?:\+84|84|0)(?:3|5|7|8|9)\d(?:[\s.-]?\d){7}\b/g, '[SĐT]')
+    .replace(/\b\d{9,15}\b/g, '[CCCD/STK]')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}

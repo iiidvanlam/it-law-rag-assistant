@@ -1852,12 +1852,21 @@
   }
 }
 
+@media (max-width: 768px) {
+  .chatgpt-scroll-viewport {
+    padding: 16px 14px 300px 14px;
+  }
+  .chatgpt-welcome {
+    margin: 4px auto 0 auto;
+  }
+}
+
 @media (max-width: 480px) {
   .chatgpt-scroll-viewport {
-    padding: 16px 12px 265px 12px;
+    padding: 14px 12px 320px 12px;
   }
   .chatgpt-composer-zone {
-    padding: 10px 10px 14px 10px;
+    padding: 10px 10px 12px 10px;
   }
   .starter-grid {
     grid-template-columns: 1fr;
@@ -2815,7 +2824,6 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-  padding-top: var(--safe-top, 0px);
 }
 
 .lx-ws-welcome {
@@ -2838,7 +2846,7 @@
 
 .lx-ws-composer-zone {
   background: linear-gradient(180deg, rgba(4, 13, 29, 0) 0%, rgba(4, 13, 29, 0.92) 28%, #040d1d 100%);
-  padding-bottom: calc(0.75rem + var(--safe-bottom, 0px));
+  padding-bottom: 0.75rem;
 }
 
 .lx-ws-composer-box {

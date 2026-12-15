@@ -237,5 +237,181 @@ class UxAuditPolishTests(unittest.TestCase):
         )
 
 
+class StressTestBugFixesTests(unittest.TestCase):
+    def test_english_it_law_query_passes_domain_relevance_and_english_guardrail(self) -> None:
+        from datetime import date
+        from legal_rules import INDIVIDUAL, ORGANIZATION, analyze_question
+        from main import _check_scope_and_domain_guardrails, _has_domain_relevance
+        from workspace_tools import generate_suggested_followups
+
+        en_q = "What is the fine for an individual posting fake news on Facebook in Vietnam?"
+        facts = analyze_question(en_q)
+        self.assertTrue(facts.subject_detected)
+        self.assertEqual(facts.subjects, [INDIVIDUAL])
+        self.assertTrue(_has_domain_relevance(en_q, facts))
+
+        en_org_q = "What is the penalty for an organization violating Article 95 Decree 174/2026?"
+        org_facts = analyze_question(en_org_q)
+        self.assertIn(ORGANIZATION, org_facts.subjects)
+        self.assertIn(95, org_facts.article_refs)
+        self.assertIn("174/2026/NĐ-CP", org_facts.doc_hints)
+
+        en_traffic = "What is the fine for running a red light in Vietnam?"
+        traffic_facts = analyze_question(en_traffic)
+        self.assertFalse(_has_domain_relevance(en_traffic, traffic_facts))
+
+        guardrail = _check_scope_and_domain_guardrails(
+            en_traffic,
+            en_traffic,
+            traffic_facts,
+            False,
+            date(2026, 12, 15),
+            response_language="en",
+        )
+        self.assertIsNotNone(guardrail)
+        self.assertIn("IT LAW", guardrail["early_response"]["answer"].upper())
+
+        en_followups = generate_suggested_followups(
+            en_traffic,
+            guardrail["symbolic_reasoning"],
+            [],
+            language="en",
+        )
+        self.assertEqual(len(en_followups), 3)
+        self.assertTrue(all(any(w in f.lower() for w in ("what", "how", "when", "law", "decree")) for f in en_followups))
+
+    def test_fallback_llm_has_generous_output_token_budget_for_thinking_models(self) -> None:
+        import config
+
+        fallback = config.create_fallback_llm()
+        if fallback is not None:
+            self.assertGreaterEqual(getattr(fallback, "max_output_tokens", 0) or 0, 2048)
+
+    def test_generated_followup_chips_are_recognized_and_not_blocked_by_guardrail(self) -> None:
+        from main import ChatRequest, HistoryItem, _FOLLOWUP_MARKERS_RE, _prepare_retrieval_bundle
+
+        chips = [
+            "Nếu tổ chức/doanh nghiệp vi phạm quy định này thì mức xử phạt được nhân lên như thế nào?",
+            "Hành vi này trong trường hợp nào sẽ chuyển từ xử phạt hành chính sang truy cứu trách nhiệm hình sự?",
+            "Thực tiễn xét xử của Tòa án đối với các vụ việc tương tự rút ra tiêu chí định tội hoặc định khung nào?",
+        ]
+        for chip in chips:
+            self.assertIsNotNone(_FOLLOWUP_MARKERS_RE.search(chip), f"Follow-up chip not matched: {chip}")
+
+        req = ChatRequest(
+            question=chips[0],
+            history=[
+                HistoryItem(
+                    role="user",
+                    text="Một cá nhân đăng tin sai sự thật lên Facebook bị phạt bao nhiêu tiền?",
+                ),
+            ],
+        )
+        bundle = _prepare_retrieval_bundle(req)
+        self.assertIsNone(bundle.get("early_response"), "LexIT's own follow-up chip must NOT be blocked by guardrail")
+        self.assertIn("ORGANIZATION", bundle["symbolic_reasoning"]["facts"]["subjects"])
+
+    def test_statute_codes_are_not_misparsed_as_calendar_dates(self) -> None:
+        from datetime import date
+        from legal_rules import analyze_question
+        from main import _resolve_effective_date
+
+        today = date(2026, 12, 15)
+        q1 = "Phân tích chi tiết nội dung tại Điều 1 01/2026/QH16"
+        self.assertEqual(_resolve_effective_date(None, q1, analyze_question(q1), today), today)
+
+        q2 = "Theo Luật 07/2022/QH15 về sở hữu trí tuệ có điểm gì mới?"
+        self.assertEqual(_resolve_effective_date(None, q2, analyze_question(q2), today), today)
+
+        q3 = "Quy định áp dụng từ tháng 08/2026 về xử phạt mạng xã hội?"
+        self.assertEqual(_resolve_effective_date(None, q3, analyze_question(q3), today), date(2026, 8, 1))
+
+    def test_legal_draft_headers_keep_distinct_markdown_lines(self) -> None:
+        from workspace_tools import generate_legal_draft
+
+        dpa = generate_legal_draft(
+            template_type="SOFTWARE_DPA_CLAUSE",
+            party_a="Công ty A",
+            party_b="Công ty B",
+            incident_or_scope="Dịch vụ SaaS",
+        )
+        md = dpa["draft_markdown"]
+        self.assertNotIn("Công ty A\n**Bên Xử lý", md)
+        self.assertIn("Công ty A", md)
+        self.assertIn("Công ty B", md)
+
+    def test_fallback_llm_uses_low_reasoning_effort_on_gemini_35(self) -> None:
+        import config
+
+        fallback = config.create_fallback_llm()
+        if fallback is not None and "3.5" in str(getattr(fallback, "model", "")):
+            self.assertEqual(getattr(fallback, "reasoning_effort", None), "low")
+
+    def test_mid_stream_503_error_discards_partial_text_and_recovers_cleanly(self) -> None:
+        import asyncio
+        from main import _stream_from_candidates_with_recovery
+
+        class _FlakyHalfStream:
+            async def astream(self, _prompt: str):
+                yield "### 1. Direct Legal Conclusion\nAn individual faces 10,000,000 to 15"
+                raise RuntimeError("503 UNAVAILABLE: high demand")
+
+        class _HealthyBackupStream:
+            async def astream(self, _prompt: str):
+                yield "### 1. Direct Legal Conclusion\nComplete fine: **10,000,000 VND to 15,000,000 VND** under **Article 95 Decree 174/2026/NĐ-CP**."
+
+        async def _collect(cands):
+            events = []
+            async for kind, payload in _stream_from_candidates_with_recovery(cands, "test prompt"):
+                events.append((kind, payload))
+            return events
+
+        events = asyncio.run(_collect([_FlakyHalfStream(), _HealthyBackupStream()]))
+        kinds = [k for k, _ in events]
+        self.assertIn("reset", kinds)
+        final_tokens = [p for k, p in events if k == "final"]
+        self.assertEqual(len(final_tokens), 1)
+        self.assertIn("15,000,000 VND", final_tokens[0])
+        self.assertNotIn("to 15###", final_tokens[0])
+
+    def test_english_deterministic_fallback_and_verifier_use_english_labels(self) -> None:
+        from main import _synthesize_deterministic_hybrid_answer
+        from output_verifier import _verify_and_guard_llm_output
+
+        bundle = {
+            "response_language": "en",
+            "symbolic_reasoning": {
+                "facts": {"subjects": ["INDIVIDUAL"], "age_band": None},
+                "rule_steps": [],
+                "penalty_calculations": [
+                    {
+                        "doc_code": "174/2026/NĐ-CP",
+                        "article_number": 95,
+                        "clause_number": "1",
+                        "point_letter": "a",
+                        "calculations": [
+                            {
+                                "subject_label": "Cá nhân",
+                                "applicable": True,
+                                "min_amount": 10_000_000,
+                                "max_amount": 15_000_000,
+                                "display": "10.000.000 đồng - 15.000.000 đồng",
+                            }
+                        ],
+                    }
+                ],
+            },
+            "sources": [],
+        }
+        en_fallback = _synthesize_deterministic_hybrid_answer(bundle)
+        self.assertIn("### 1. Direct Legal Conclusion", en_fallback)
+        self.assertNotIn("Kết luận trọng tâm", en_fallback)
+        self.assertIn("10,000,000", en_fallback)
+
+        verified = _verify_and_guard_llm_output("Posting fake news is prohibited.", bundle)
+        self.assertIn("Statutory Fine Range (Symbolic Engine)", verified)
+        self.assertNotIn("Khung phạt chuẩn hóa", verified)
+
+
 if __name__ == "__main__":
     unittest.main()

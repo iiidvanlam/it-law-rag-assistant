@@ -38,6 +38,7 @@ import {
   getSpeechRecognitionConstructor,
   countComposerWords,
   formatPrecedentStatusLabel,
+  redactPiiForTitle,
 } from './utils/legalHelpers';
 
 const HomePage = lazy(() =>
@@ -690,7 +691,8 @@ function App() {
   };
 
   // Gửi câu hỏi với luồng Streaming thời gian thực
-  const sendMessage = async (questionText) => {
+  const sendMessage = async (questionText, options = {}) => {
+    const startNewConversation = Boolean(options?.startNewConversation);
     const hasExplicitQuestion = typeof questionText === 'string' && questionText.trim().length > 0;
     const rawTyped = (hasExplicitQuestion ? questionText : input).trim();
     if (!canSubmitMessage({ rawTyped, evidenceAttachment, isLoading, hasExplicitQuestion })) return;
@@ -714,9 +716,19 @@ function App() {
     const controller = new AbortController();
     abortControllerRef.current = controller;
     isNearBottomRef.current = true;
-    const targetConvId = activeConvId;
 
-    const historyPayload = messages
+    let targetConvId = activeConvId;
+    let baseMessages = messages;
+    let baseTitle = activeConversation.title;
+    let freshConversation = null;
+    if (startNewConversation && messages.length > 0) {
+      freshConversation = createBlankConversation();
+      targetConvId = freshConversation.id;
+      baseMessages = [];
+      baseTitle = freshConversation.title;
+    }
+
+    const historyPayload = baseMessages
       .filter((m) => !m.streaming && m.text && !String(m.text).startsWith('⚠️'))
       .slice(-4)
       .map((m) => ({
@@ -725,10 +737,11 @@ function App() {
       }));
 
     const userMessage = { id: createMessageId(), role: 'user', text: displayUserText };
+    const safeTitleSource = redactPiiForTitle(displayUserText) || 'Tư vấn pháp luật CNTT';
     const updatedTitle =
-      messages.length === 0
-        ? displayUserText.slice(0, 38) + (displayUserText.length > 38 ? '…' : '')
-        : activeConversation.title;
+      baseMessages.length === 0
+        ? safeTitleSource.slice(0, 38) + (safeTitleSource.length > 38 ? '…' : '')
+        : baseTitle;
 
     const botMsgId = createMessageId();
     const initialBotMessage = {
@@ -740,18 +753,31 @@ function App() {
       streaming: true,
     };
 
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === targetConvId
-          ? {
-              ...c,
-              title: updatedTitle,
-              updatedAt: Date.now(),
-              messages: [...c.messages, userMessage, initialBotMessage],
-            }
-          : c
-      )
-    );
+    if (freshConversation) {
+      setConversations((prev) => [
+        {
+          ...freshConversation,
+          title: updatedTitle,
+          updatedAt: Date.now(),
+          messages: [userMessage, initialBotMessage],
+        },
+        ...prev,
+      ]);
+      setActiveConvId(targetConvId);
+    } else {
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === targetConvId
+            ? {
+                ...c,
+                title: updatedTitle,
+                updatedAt: Date.now(),
+                messages: [...c.messages, userMessage, initialBotMessage],
+              }
+            : c
+        )
+      );
+    }
 
     if (shouldClearInput) setInput('');
     if (shouldClearEvidence) setEvidenceAttachment(null);
@@ -827,6 +853,20 @@ function App() {
                               suggestedFollowups: evt.suggested_followups || m.suggestedFollowups || [],
                             }
                           : m
+                      ),
+                    }
+                  : c
+              )
+            );
+          } else if (evt.type === 'reset') {
+            accumulatedText = '';
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === targetConvId
+                  ? {
+                      ...c,
+                      messages: c.messages.map((m) =>
+                        m.id === botMsgId ? { ...m, text: '' } : m
                       ),
                     }
                   : c
@@ -1040,7 +1080,7 @@ function App() {
     if (appRoute.shell !== 'workspace' || appRoute.page !== 'chat') {
       navigateTo('/assistant/lexit/new');
     }
-    sendMessage(promptText);
+    sendMessage(promptText, { startNewConversation: true });
   };
 
   // ====================================================================
@@ -1442,6 +1482,8 @@ function App() {
               {/* Ô nhập câu hỏi nổi ở đáy phong cách Dark Navy Workspace */}
               <div className="chatgpt-composer-zone lx-ws-composer-zone">
                 <input
+                  id="lexit-evidence-file"
+                  name="evidenceFile"
                   ref={evidenceInputRef}
                   type="file"
                   accept=".png,.jpg,.jpeg,.webp,.bmp,.pdf,.docx,.txt,.md"
@@ -1505,6 +1547,8 @@ function App() {
                   </div>
 
                   <textarea
+                    id="lexit-chat-input"
+                    name="chatQuestion"
                     ref={textareaRef}
                     rows={1}
                     value={input}

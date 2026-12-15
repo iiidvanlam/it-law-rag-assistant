@@ -988,11 +988,13 @@ def generate_suggested_followups(
     question: str,
     symbolic_reasoning: dict[str, Any] | None = None,
     sources: list[dict[str, Any]] | None = None,
+    language: str = "vi",
 ) -> list[str]:
-    """Sinh tối đa 4 câu hỏi nối tiếp thông minh dựa trên ngữ cảnh Symbolic & Nguồn luật."""
+    """Sinh tối đa 4 câu hỏi nối tiếp thông minh dựa trên ngữ cảnh Symbolic & Nguồn luật (hỗ trợ VI/EN)."""
     reasoning = symbolic_reasoning or {}
     src_list = sources or []
     suggestions: list[str] = []
+    is_en = str(language or "vi").strip().lower() == "en"
 
     is_guardrail = bool(reasoning.get("guardrail_blocked")) or any(
         str(step.get("rule") or "").upper().endswith("_GUARDRAIL")
@@ -1000,6 +1002,12 @@ def generate_suggested_followups(
         if isinstance(step, dict)
     )
     if is_guardrail:
+        if is_en:
+            return [
+                "What acts are prohibited under Vietnam's Personal Data Protection Law 91/2025/QH15?",
+                "What is the fine for an individual posting fake news on social media under Decree 174/2026/NĐ-CP?",
+                "When does illegal trading of personal data trigger criminal liability under Article 288 of the Penal Code?",
+            ]
         return [
             "Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 nghiêm cấm những hành vi nào?",
             "Cá nhân đăng tin sai sự thật trên mạng xã hội bị phạt bao nhiêu tiền theo Nghị định 174/2026/NĐ-CP?",
@@ -1022,6 +1030,31 @@ def generate_suggested_followups(
         m = re.search(r"\d+/\d{4}/[A-ZĐ0-9\-]+", title)
         if m:
             doc_codes.add(m.group(0))
+
+    if is_en:
+        if ORGANIZATION in subjects and INDIVIDUAL not in subjects:
+            suggestions.append("What is the administrative fine and statutory cap if an individual commits this violation?")
+        elif INDIVIDUAL in subjects and ORGANIZATION not in subjects:
+            suggestions.append("What is the penalty range if an organization commits this violation?")
+        if not reasoning.get("multi_hop_paths") and not any("100/2015/QH13" in c for c in doc_codes):
+            suggestions.append("When does this violation escalate from administrative sanction to criminal liability under Article 288 of the Penal Code?")
+        if {"91/2025/QH15", "13/2023/NĐ-CP", "356/2025/NĐ-CP", "330/2026/NĐ-CP"}.intersection(doc_codes) or "personal data" in norm_q:
+            suggestions.append("What is the mandatory 72-hour breach notification and DPIA/TIA obligation for companies?")
+        if len(suggestions) < 3:
+            suggestions.extend([
+                "What remedial measures (content takedown, disgorgement of illicit profits) apply in this case?",
+                "What is the statute of limitations for administrative sanctions in Vietnam's IT sector?",
+            ])
+        deduped_en: list[str] = []
+        seen_en: set[str] = set()
+        for item in suggestions:
+            clean = item.strip()
+            if clean and clean not in seen_en and clean.lower() != (question or "").strip().lower():
+                deduped_en.append(clean)
+                seen_en.add(clean)
+            if len(deduped_en) >= 4:
+                break
+        return deduped_en
 
     if ORGANIZATION in subjects and INDIVIDUAL not in subjects:
         suggestions.append("Nếu cá nhân thực hiện hành vi tương tự thì mức phạt và mức trần tối đa là bao nhiêu?")
@@ -2136,9 +2169,9 @@ def _render_deterministic_draft(
     elif template_type == "PRIVACY_POLICY":
         title = "CHÍNH SÁCH BẢO VỆ DỮ LIỆU CÁ NHÂN & QUYỀN RIÊNG TƯ"
         body = (
-            f"# {title}\n"
-            f"**Đơn vị kiểm soát & xử lý dữ liệu:** {org_a}\n"
-            f"**Phạm vi áp dụng:** {scope}\n"
+            f"# {title}\n\n"
+            f"**Đơn vị kiểm soát & xử lý dữ liệu:** {org_a}  \n"
+            f"**Phạm vi áp dụng:** {scope}  \n"
             f"**Ngày hiệu lực:** {date_str}\n\n"
             f"## Điều 1. Nguyên tắc bảo vệ và cam kết không mua, bán dữ liệu\n"
             f"{org_a} tuân thủ nghiêm Luật Bảo vệ dữ liệu cá nhân `91/2025/QH15`, Nghị định `13/2023/NĐ-CP` và Nghị định `356/2025/NĐ-CP`. Mọi hành vi mua, bán dữ liệu cá nhân đều bị nghiêm cấm tuyệt đối theo Điều 8 Luật `91/2025/QH15`.\n\n"
@@ -2172,9 +2205,9 @@ def _render_deterministic_draft(
     elif template_type == "SOFTWARE_DPA_CLAUSE":
         title = "PHỤ LỤC HỢP ĐỒNG: BẢO VỆ DỮ LIỆU CÁ NHÂN & AN TOÀN THÔNG TIN (DPA)"
         body = (
-            f"# {title}\n"
-            f"**Bên Kiểm soát dữ liệu (Bên A):** {org_a}\n"
-            f"**Bên Xử lý dữ liệu / Nhà cung cấp phần mềm (Bên B):** {org_b}\n"
+            f"# {title}\n\n"
+            f"**Bên Kiểm soát dữ liệu (Bên A):** {org_a}  \n"
+            f"**Bên Xử lý dữ liệu / Nhà cung cấp phần mềm (Bên B):** {org_b}  \n"
             f"**Phạm vi hệ thống / dịch vụ:** {scope} — **Ngày lập:** {date_str}\n\n"
             f"## 1. Phạm vi xử lý & Cấm chuyển giao trái phép\n"
             f"Bên B chỉ xử lý dữ liệu theo văn bản chỉ dẫn của Bên A, nghiêm cấm mua bán hoặc khai thác thương mại dữ liệu cá nhân theo Luật `91/2025/QH15` (Điều 8) và Nghị định `13/2023/NĐ-CP`.\n\n"

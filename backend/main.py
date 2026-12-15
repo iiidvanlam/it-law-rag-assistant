@@ -278,6 +278,7 @@ if os.getenv("FAST_BENCHMARK", "0") == "1" or os.getenv("LLM_OFFLINE", "0") == "
     embeddings = None
     llm = None
     fallback_llm = None
+    backup_fallback_llm = None
 else:
     try:
         embeddings = get_embeddings()
@@ -292,10 +293,14 @@ else:
         llm = None
 
     try:
-        fallback_llm = create_fallback_llm(temperature=0.1, max_tokens=900)
+        fallback_llm = create_fallback_llm(temperature=0.1, max_tokens=3072)
+        backup_fallback_llm = create_fallback_llm(
+            temperature=0.1, max_tokens=3072, model_override="gemini-3.1-flash-lite"
+        )
     except Exception as e:
         print(f"[CẢNH BÁO Fallback LLM chưa sẵn sàng]: {e}")
         fallback_llm = None
+        backup_fallback_llm = None
 _executor = ThreadPoolExecutor(max_workers=6)
 
 try:
@@ -3489,7 +3494,12 @@ _CORE_IT_CYBER_PATTERN = re.compile(
     r"người\s+chơi|bưu\s+chính|chiếm\s+đoạt\s+tài\s+khoản|tài\s+khoản\s+ngân\s+hàng|tài\s+khoản\s+mạng|"
     r"mạo\s+danh\s+ngân\s+hàng|giả\s+mạo\s+ngân\s+hàng|link\s+lừa\s+đảo|mã\s+otp|\botp\b|ví\s+điện\s+tử|"
     r"bản\s+quyền\s+phần\s+mềm|quay\s+lén.*đăng|đăng\s+bài|đăng\s+tin|đăng\s+clip|bình\s+luận.*xúc\s+phạm|"
-    r"gỡ\s+bỏ.*thông\s+tin|không\s+gỡ\s+bỏ|thông\s+tin\s+vi\s+phạm|chia\s+sẻ.*sai\s+sự\s+thật|tung\s+tin"
+    r"gỡ\s+bỏ.*thông\s+tin|không\s+gỡ\s+bỏ|thông\s+tin\s+vi\s+phạm|chia\s+sẻ.*sai\s+sự\s+thật|tung\s+tin|"
+    r"social\s+media|cyberspace|cybersecurity|information\s+security|information\s+technology|"
+    r"personal\s+data|data\s+protection|data\s+privacy|data\s+breach|fake\s+news|misinformation|"
+    r"disinformation|false\s+information|defamation|phishing|malware|cyberattack|cyber\s+attack|"
+    r"e-?commerce|electronic\s+signature|digital\s+signature|electronic\s+transaction|telecommunications|"
+    r"telecom|software|online\s+game|video\s+game|website|posting|post\s+fake|spreading\s+fake|network"
     r")\b",
     re.IGNORECASE,
 )
@@ -3509,7 +3519,10 @@ _LEGAL_OR_VIOLATION_INTENT_PATTERN = re.compile(
     r"xúc\s+phạm|vu\s+khống|bôi\s+nhọ|nhục\s+mạ|sai\s+sự\s+thật|bịa\s+đặt|xuyên\s+tạc|"
     r"giả\s+mạo|mạo\s+danh|lộ\s+lọt|đánh\s+cắp|mua\s+bán.*dữ\s+liệu|mua\s+bán.*thông\s+tin|"
     r"thu\s+thập.*trái|phát\s+tán|cản\s+trở|gỡ\s+bỏ|tội\s+gì|tội\s+danh|đi\s+tù|phạt\s+tù|"
-    r"bị\s+bắt|bị\s+sao\s+không|có\s+sao\s+không|làm\s+sao|như\s+thế\s+nào|thế\s+nào|bao\s+nhiêu"
+    r"bị\s+bắt|bị\s+sao\s+không|có\s+sao\s+không|làm\s+sao|như\s+thế\s+nào|thế\s+nào|bao\s+nhiêu|"
+    r"law|decree|circular|regulation|article|clause|fine|fines|fined|penalty|penalties|sanction|sanctions|"
+    r"punish|punished|punishment|illegal|prohibited|unlawful|violation|violate|liability|criminal|"
+    r"administrative|prison|imprisonment|compliance|obligation|rights|license|permit|legal|lawsuit|sue"
     r")\b",
     re.IGNORECASE,
 )
@@ -3521,13 +3534,14 @@ _NON_IT_LEGAL_OR_TRIVIA_BLOCKLIST = re.compile(
     r"sổ\s+đỏ|sổ\s+hồng|quyền\s+sử\s+dụng\s+đất|thửa\s+đất|tách\s+thửa|giấy\s+phép\s+xây\s+dựng|tranh\s+chấp\s+đất|"
     r"ly\s+hôn|kết\s+hôn|ngoại\s+tình|quyền\s+nuôi\s+con|cấp\s+dưỡng|thừa\s+kế|di\s+chúc|bạo\s+lực\s+gia\s+đình|"
     r"sa\s+thải|hợp\s+đồng\s+lao\s+động|bảo\s+hiểm\s+xã\s+hội|\bbhxh\b|trợ\s+cấp\s+thất\s+nghiệp|khai\s+sinh|"
-    r"cài\s+win|màn\s+hình\s+xanh|mua\s+laptop|điểm\s+chuẩn|điểm\s+thi|thời\s+tiết|nắng|mưa|uống\s+cà\s+phê|nấu\s+ăn|điều\s+hòa|tủ\s+lạnh|máy\s+giặt"
+    r"cài\s+win|màn\s+hình\s+xanh|mua\s+laptop|điểm\s+chuẩn|điểm\s+thi|thời\s+tiết|nắng|mưa|uống\s+cà\s+phê|nấu\s+ăn|điều\s+hòa|tủ\s+lạnh|máy\s+giặt|"
+    r"red\s+light|traffic\s+violation|speeding|driving\s+license|drunk\s+driving|land\s+dispute|real\s+estate|divorce|weather\s+forecast|cooking\s+recipe"
     r")\b",
     re.IGNORECASE,
 )
 
 _CYBER_CRIME_OVERRIDE_PATTERN = re.compile(
-    r"\b(tấn\s+công\s+mạng|hack|hacker|lừa\s+đảo|chiếm\s+đoạt|lộ\s+lọt\s+dữ\s+liệu|mã\s+độc|ransomware|ddos|virus)\b",
+    r"\b(tấn\s+công\s+mạng|hack|hacker|lừa\s+đảo|chiếm\s+đoạt|lộ\s+lọt\s+dữ\s+liệu|mã\s+độc|ransomware|ddos|virus|cyberattack|data\s+breach|malware|phishing)\b",
     re.IGNORECASE,
 )
 
@@ -3593,10 +3607,38 @@ _GENERIC_META_WORDS_RE = re.compile(
 )
 
 _FOLLOWUP_MARKERS_RE = re.compile(
-    r"^\s*còn\b|\b(thế còn|vậy còn|còn nếu|nếu là|trường hợp đó|hành vi đó|hành vi trên|"
-    r"điều đó|điều này|khoản này|như trên|vừa nêu|thì sao)\b",
+    r"^\s*còn\b|\b(thế còn|vậy còn|còn nếu|nếu là|trường hợp đó|trường hợp này|trường hợp tương tự|"
+    r"hành vi đó|hành vi này|hành vi trên|hành vi tương tự|quy định này|quy định đó|vụ việc tương tự|"
+    r"điều đó|điều này|khoản này|như trên|vừa nêu|thì sao|biện pháp khắc phục hậu quả|thời hiệu xử phạt|"
+    r"this violation|this provision|similar violation|in this case|what if|for an organization|for an individual)\b",
     re.IGNORECASE,
 )
+
+_EN_TO_VI_LEGAL_EXPANSIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(fake\s+news|misinformation|disinformation|false\s+information)\b", re.IGNORECASE), "thông tin sai sự thật"),
+    (re.compile(r"\b(social\s+media|facebook|tiktok|zalo|youtube|instagram)\b", re.IGNORECASE), "mạng xã hội"),
+    (re.compile(r"\b(posting|post|sharing|share|spreading|spread)\b", re.IGNORECASE), "đăng chia sẻ cung cấp thông tin"),
+    (re.compile(r"\b(personal\s+data|data\s+privacy|data\s+protection|data\s+breach)\b", re.IGNORECASE), "dữ liệu cá nhân bảo vệ dữ liệu"),
+    (re.compile(r"\b(cybersecurity|cyber\s*attack|malware|ransomware|ddos|phishing)\b", re.IGNORECASE), "an ninh mạng tấn công mạng"),
+    (re.compile(r"\b(electronic\s+signature|digital\s+signature|electronic\s+transaction)\b", re.IGNORECASE), "chữ ký điện tử giao dịch điện tử"),
+    (re.compile(r"\b(fine|fines|fined|penalty|penalties|sanction|sanctions)\b", re.IGNORECASE), "xử phạt mức phạt tiền"),
+    (re.compile(r"\b(individual|person|citizen|user)\b", re.IGNORECASE), "cá nhân người sử dụng"),
+    (re.compile(r"\b(organization|organisation|company|enterprise|business)\b", re.IGNORECASE), "tổ chức doanh nghiệp"),
+)
+
+
+def _expand_bilingual_search_query(text: str) -> str:
+    """Bổ sung từ khóa pháp lý tiếng Việt khi người dùng hỏi bằng tiếng Anh để truy xuất chuẩn xác PGVector + Neo4j."""
+    if not text:
+        return text
+    additions: list[str] = []
+    lowered = text.lower()
+    for pattern, vi_phrase in _EN_TO_VI_LEGAL_EXPANSIONS:
+        if pattern.search(text) and vi_phrase not in lowered:
+            additions.append(vi_phrase)
+    if not additions:
+        return text
+    return f"{text} {' '.join(additions)}"
 
 _HISTORICAL_DOC_CODES = {
     "15/2020/NĐ-CP", "14/2022/NĐ-CP", "211/2025/NĐ-CP", "24/2018/QH14",
@@ -3810,11 +3852,21 @@ def _resolve_effective_date(
         except ValueError:
             return default_date
 
-    month_year_match = re.search(r"\b(?:tháng\s+)?(\d{1,2})/(\d{4})\b", question, re.IGNORECASE)
+    month_year_match = re.search(
+        r"(?<![/\d])(?:tháng\s+)?(\d{1,2})/(\d{4})(?!\s*/\s*(?:QH|NĐ|ND|TT|VBHN|CP|QĐ|QD|NQ|BLHS|BLDS|BTTTT|BKHCN|TW))\b",
+        question,
+        re.IGNORECASE,
+    )
     if month_year_match:
         try:
             month, year = int(month_year_match.group(1)), int(month_year_match.group(2))
-            if 1 <= month <= 12 and 1990 <= year <= 2040:
+            matched_token = f"{month_year_match.group(1)}/{year}"
+            matched_norm = f"{month:02d}/{year}"
+            is_statute_prefix = any(
+                code.startswith(f"{matched_token}/") or code.startswith(f"{matched_norm}/") or code.startswith(f"{month}/{year}/")
+                for code in (facts.doc_hints or [])
+            )
+            if not is_statute_prefix and 1 <= month <= 12 and 1990 <= year <= 2040:
                 parsed_date = date(year, month, 1)
                 prefix_window = question[max(0, month_year_match.start() - 20) : month_year_match.start()].lower()
                 if re.search(r"\btrước(?:\s+tháng|\s+ngày)?\s*$", prefix_window):
@@ -3848,23 +3900,37 @@ def _check_scope_and_domain_guardrails(
     facts: QueryFacts,
     is_followup: bool,
     effective_date: date,
+    response_language: str = "vi",
 ) -> dict[str, Any] | None:
     """Kiểm tra tuần tự các chốt chặn: Văn bản không có trong kho, Ngoài phạm vi CNTT, Điều mơ hồ, Câu hỏi ngoài lề."""
+    is_en = str(response_language or "vi").strip().lower() == "en"
     # GUARDRAIL 1: Phát hiện văn bản chưa có trong kho dữ liệu.
     if facts.invalid_docs:
         invalid_name = ", ".join(facts.invalid_docs)
-        guardrail_answer = (
-            f"ℹ️ **CHƯA TÌM THẤY VĂN BẢN TRONG KHO DỮ LIỆU**\n\n"
-            f"Kho dữ liệu hiện tại không có nội dung cho **{invalid_name}**. Điều này không đủ để kết luận rằng văn bản không tồn tại.\n\n"
-            f"**Phạm vi dữ liệu của Trợ lý ảo:**\n"
-            f"Hệ thống chuyên sâu về **Pháp luật Công nghệ thông tin, Viễn thông, Dữ liệu & An toàn thông tin mạng**, tiêu biểu gồm:\n"
-            f"1. **Nghị định 174/2026/NĐ-CP** (hiệu lực 01/07/2026) về xử phạt trong lĩnh vực bưu chính, viễn thông, CNTT và giao dịch điện tử; **Nghị định 15/2020/NĐ-CP** và các sửa đổi là văn bản lịch sử đến 30/06/2026.\n"
-            f"2. **Luật An ninh mạng 2025** (116/2025/QH15; hiệu lực 01/07/2026), **Nghị định 330/2026/NĐ-CP** (hiệu lực 19/08/2026) và văn bản lịch sử 24/2018/QH14.\n"
-            f"3. **Luật Chuyển đổi số 2025** (148/2025/QH15; hiệu lực 01/07/2026, thay thế **Luật Công nghệ thông tin 2006** 67/2006/QH11), **Luật Công nghiệp công nghệ số 2025** (71/2025/QH15), **Luật Trí tuệ nhân tạo 2025** (134/2025/QH15).\n"
-            f"4. **Nghị định 13/2023/NĐ-CP**, **Luật Dữ liệu 2024** (60/2024/QH15), **Luật Bảo vệ dữ liệu cá nhân 2025** (91/2025/QH15), cùng Nghị định 330/2026/NĐ-CP.\n"
-            f"5. **Luật Giao dịch điện tử 2023** (20/2023/QH15), **Luật Thương mại điện tử** (122/2025/QH15), **Bộ luật Hình sự 2015 (sửa đổi 2017)** & **Bộ luật Dân sự 2015**.\n\n"
-            f"👉 *Vui lòng kiểm tra lại số hiệu văn bản hoặc mô tả rõ hành vi vi phạm cụ thể để tôi tra cứu giúp bạn.*"
-        )
+        if is_en:
+            guardrail_answer = (
+                f"ℹ️ **DOCUMENT NOT FOUND IN CORPUS**\n\n"
+                f"The current legal corpus does not contain **{invalid_name}** (this does not necessarily mean the instrument does not exist).\n\n"
+                f"**LexIT Specialized Scope (Vietnam IT & Cybersecurity Law):**\n"
+                f"- **Decree 174/2026/NĐ-CP** (effective 2026-07-01; historical **Decree 15/2020/NĐ-CP** through 2026-06-30).\n"
+                f"- **Cybersecurity Law 2025 (116/2025/QH15)** & **Decree 330/2026/NĐ-CP**.\n"
+                f"- **Personal Data Protection Law 2025 (91/2025/QH15)**, **Decree 13/2023/NĐ-CP**, **Data Law 2024 (60/2024/QH15)**.\n"
+                f"- **Electronic Transactions Law 2023 (20/2023/QH15)** & **Penal Code 2015 (Articles 285–290)**.\n\n"
+                f"👉 *Please verify the document code or describe the specific IT/cyber violation.*"
+            )
+        else:
+            guardrail_answer = (
+                f"ℹ️ **CHƯA TÌM THẤY VĂN BẢN TRONG KHO DỮ LIỆU**\n\n"
+                f"Kho dữ liệu hiện tại không có nội dung cho **{invalid_name}**. Điều này không đủ để kết luận rằng văn bản không tồn tại.\n\n"
+                f"**Phạm vi dữ liệu của Trợ lý ảo:**\n"
+                f"Hệ thống chuyên sâu về **Pháp luật Công nghệ thông tin, Viễn thông, Dữ liệu & An toàn thông tin mạng**, tiêu biểu gồm:\n"
+                f"1. **Nghị định 174/2026/NĐ-CP** (hiệu lực 01/07/2026) về xử phạt trong lĩnh vực bưu chính, viễn thông, CNTT và giao dịch điện tử; **Nghị định 15/2020/NĐ-CP** và các sửa đổi là văn bản lịch sử đến 30/06/2026.\n"
+                f"2. **Luật An ninh mạng 2025** (116/2025/QH15; hiệu lực 01/07/2026), **Nghị định 330/2026/NĐ-CP** (hiệu lực 19/08/2026) và văn bản lịch sử 24/2018/QH14.\n"
+                f"3. **Luật Chuyển đổi số 2025** (148/2025/QH15; hiệu lực 01/07/2026, thay thế **Luật Công nghệ thông tin 2006** 67/2006/QH11), **Luật Công nghiệp công nghệ số 2025** (71/2025/QH15), **Luật Trí tuệ nhân tạo 2025** (134/2025/QH15).\n"
+                f"4. **Nghị định 13/2023/NĐ-CP**, **Luật Dữ liệu 2024** (60/2024/QH15), **Luật Bảo vệ dữ liệu cá nhân 2025** (91/2025/QH15), cùng Nghị định 330/2026/NĐ-CP.\n"
+                f"5. **Luật Giao dịch điện tử 2023** (20/2023/QH15), **Luật Thương mại điện tử** (122/2025/QH15), **Bộ luật Hình sự 2015 (sửa đổi 2017)** & **Bộ luật Dân sự 2015**.\n\n"
+                f"👉 *Vui lòng kiểm tra lại số hiệu văn bản hoặc mô tả rõ hành vi vi phạm cụ thể để tôi tra cứu giúp bạn.*"
+            )
         return _build_guardrail_early_response(
             answer=guardrail_answer,
             facts=facts,
@@ -3877,16 +3943,23 @@ def _check_scope_and_domain_guardrails(
     # GUARDRAIL 2: Phát hiện văn bản ngoài phạm vi chuyên ngành CNTT (ví dụ: Nghị định 100 giao thông)
     if requires_out_of_scope_guardrail(facts):
         out_name = ", ".join(facts.out_of_scope_docs)
-        guardrail_answer = (
-            f"ℹ️ **THÔNG BÁO PHẠM VI TƯ VẤN:**\n\n"
-            f"Văn bản **{out_name}** không nằm trong cơ sở dữ liệu chuyên ngành **Công nghệ thông tin & An toàn thông tin mạng**.\n\n"
-            f"Hệ thống hiện tại tập trung tư vấn các văn bản nòng cốt:\n"
-            f"- **Nghị định 174/2026/NĐ-CP** (xử phạt trong lĩnh vực CNTT, viễn thông và giao dịch điện tử).\n"
-            f"- **Nghị định 330/2026/NĐ-CP** và **Luật An ninh mạng 2025 (116/2025/QH15)**.\n"
-            f"- **Luật Công nghệ thông tin 2006 (67/2006/QH11)**.\n"
-            f"- **Luật Giao dịch điện tử 2023, Luật Viễn thông 2023, Luật Dữ liệu 2024**.\n\n"
-            f"👉 Vui lòng đặt câu hỏi liên quan đến lĩnh vực CNTT, an ninh mạng hoặc mạng xã hội."
-        )
+        if is_en:
+            guardrail_answer = (
+                f"ℹ️ **IT LAW ADVISORY SCOPE NOTICE**\n\n"
+                f"**{out_name}** falls outside LexIT's specialized database for **Vietnam IT, Cybersecurity & Digital Data Law**.\n\n"
+                f"Please ask about social media sanctions (**Decree 174/2026/NĐ-CP**), cybersecurity (**Law 116/2025/QH15**, **Decree 330/2026/NĐ-CP**), personal data protection (**Law 91/2025/QH15**), or electronic transactions (**Law 20/2023/QH15**)."
+            )
+        else:
+            guardrail_answer = (
+                f"ℹ️ **THÔNG BÁO PHẠM VI TƯ VẤN:**\n\n"
+                f"Văn bản **{out_name}** không nằm trong cơ sở dữ liệu chuyên ngành **Công nghệ thông tin & An toàn thông tin mạng**.\n\n"
+                f"Hệ thống hiện tại tập trung tư vấn các văn bản nòng cốt:\n"
+                f"- **Nghị định 174/2026/NĐ-CP** (xử phạt trong lĩnh vực CNTT, viễn thông và giao dịch điện tử).\n"
+                f"- **Nghị định 330/2026/NĐ-CP** và **Luật An ninh mạng 2025 (116/2025/QH15)**.\n"
+                f"- **Luật Công nghệ thông tin 2006 (67/2006/QH11)**.\n"
+                f"- **Luật Giao dịch điện tử 2023, Luật Viễn thông 2023, Luật Dữ liệu 2024**.\n\n"
+                f"👉 Vui lòng đặt câu hỏi liên quan đến lĩnh vực CNTT, an ninh mạng hoặc mạng xã hội."
+            )
         return _build_guardrail_early_response(
             answer=guardrail_answer,
             facts=facts,
@@ -3899,8 +3972,9 @@ def _check_scope_and_domain_guardrails(
     if facts.article_refs and not facts.doc_hints:
         requested_articles = ", ".join(f"Điều {number}" for number in facts.article_refs)
         clarification = (
-            f"Bạn đang hỏi {requested_articles} nhưng chưa nêu tên hoặc số hiệu văn bản. "
-            "Nhiều văn bản có Điều trùng số; vui lòng cho biết luật/nghị định cần tra cứu."
+            f"You asked about {requested_articles} without specifying the legal instrument code/name. Multiple Vietnamese laws share article numbers; please specify the Law or Decree."
+            if is_en
+            else f"Bạn đang hỏi {requested_articles} nhưng chưa nêu tên hoặc số hiệu văn bản. Nhiều văn bản có Điều trùng số; vui lòng cho biết luật/nghị định cần tra cứu."
         )
         return _build_guardrail_early_response(
             answer=clarification,
@@ -3913,16 +3987,27 @@ def _check_scope_and_domain_guardrails(
 
     # GUARDRAIL 3B: Chặn các câu giao tiếp / tán gẫu ngoài lề không có nội dung pháp luật hay CNTT (VD: "trời nắng đẹp")
     if not is_followup and not _has_domain_relevance(search_query_text, facts):
-        guardrail_answer = (
-            f"ℹ️ **THÔNG BÁO PHẠM VI TƯ VẤN PHÁP LUẬT CNTT:**\n\n"
-            f"Nội dung bạn vừa nhập (*\"{question[:120]}\"*) không chứa tình huống pháp lý hoặc câu hỏi thuộc lĩnh vực **Pháp luật Công nghệ thông tin, An ninh mạng & Dữ liệu số**.\n\n"
-            f"Tôi là **Trợ lý ảo LexIT Neuro-Symbolic**, chuyên giải đáp chính xác các vấn đề:\n"
-            f"- **Xử phạt vi phạm hành chính trên mạng xã hội, Internet & Viễn thông** (*Nghị định 174/2026/NĐ-CP; Nghị định 147/2024/NĐ-CP*).\n"
-            f"- **An ninh mạng** (*Luật An ninh mạng 2025; Nghị định 330/2026/NĐ-CP*).\n"
-            f"- **Bảo vệ dữ liệu cá nhân, AI & Giao dịch điện tử** (*Nghị định 330/2026/NĐ-CP, Luật Bảo vệ DLCN 2025, Luật Trí tuệ nhân tạo 2025*).\n"
-            f"- **Quy tắc xử phạt hành chính có hỗ trợ tất định** cho các văn bản được cấu hình.\n\n"
-            f"👉 *Hãy đặt một câu hỏi pháp lý cụ thể (ví dụ: \"Đăng tin sai sự thật lên Facebook bị phạt bao nhiêu tiền?\") để tôi tra cứu và suy luận cho bạn.*"
-        )
+        if is_en:
+            guardrail_answer = (
+                f"ℹ️ **IT LAW ADVISORY SCOPE NOTICE**\n\n"
+                f"Your query (*\"{question[:120]}\"*) is outside the scope of **Vietnam Information Technology, Cybersecurity & Digital Data Law**.\n\n"
+                f"**LexIT** specializes in:\n"
+                f"- **Social Media, Internet & Telecom Sanctions** (*Decree 174/2026/NĐ-CP; Decree 147/2024/NĐ-CP*).\n"
+                f"- **Cybersecurity & Cybercrime** (*Cybersecurity Law 116/2025/QH15; Decree 330/2026/NĐ-CP; Penal Code Articles 285–290*).\n"
+                f"- **Personal Data Protection, AI & E-Transactions** (*Law 91/2025/QH15; Decree 13/2023/NĐ-CP; Law 20/2023/QH15*).\n\n"
+                f"👉 *Try asking a specific IT-law question, e.g., \"What is the fine for an individual posting fake news on Facebook in Vietnam?\"*"
+            )
+        else:
+            guardrail_answer = (
+                f"ℹ️ **THÔNG BÁO PHẠM VI TƯ VẤN PHÁP LUẬT CNTT:**\n\n"
+                f"Nội dung bạn vừa nhập (*\"{question[:120]}\"*) không chứa tình huống pháp lý hoặc câu hỏi thuộc lĩnh vực **Pháp luật Công nghệ thông tin, An ninh mạng & Dữ liệu số**.\n\n"
+                f"Tôi là **Trợ lý ảo LexIT Neuro-Symbolic**, chuyên giải đáp chính xác các vấn đề:\n"
+                f"- **Xử phạt vi phạm hành chính trên mạng xã hội, Internet & Viễn thông** (*Nghị định 174/2026/NĐ-CP; Nghị định 147/2024/NĐ-CP*).\n"
+                f"- **An ninh mạng** (*Luật An ninh mạng 2025; Nghị định 330/2026/NĐ-CP*).\n"
+                f"- **Bảo vệ dữ liệu cá nhân, AI & Giao dịch điện tử** (*Nghị định 330/2026/NĐ-CP, Luật Bảo vệ DLCN 2025, Luật Trí tuệ nhân tạo 2025*).\n"
+                f"- **Quy tắc xử phạt hành chính có hỗ trợ tất định** cho các văn bản được cấu hình.\n\n"
+                f"👉 *Hãy đặt một câu hỏi pháp lý cụ thể (ví dụ: \"Đăng tin sai sự thật lên Facebook bị phạt bao nhiêu tiền?\") để tôi tra cứu và suy luận cho bạn.*"
+            )
         return _build_guardrail_early_response(
             answer=guardrail_answer,
             facts=facts,
@@ -4261,7 +4346,8 @@ def _prepare_retrieval_bundle(request: ChatRequest, *, force_live_llm: bool = Fa
         contextual_question = f"Ngữ cảnh trước: {' | '.join(recent_turns)}\nCâu hỏi hiện tại: {question}"
 
     facts = analyze_question(question)
-    search_query_text = re.sub(r"</?untrusted_evidence_ocr>", "", question).strip()
+    raw_clean_query = re.sub(r"</?untrusted_evidence_ocr>", "", question).strip()
+    search_query_text = _expand_bilingual_search_query(raw_clean_query)
 
     # Chỉ kế thừa ngữ cảnh từ câu hỏi trước khi thực sự là câu hỏi nối tiếp (Follow-up)
     ft_keywords = [k for k in _sanitize_fulltext_query(question).split("OR") if k.strip()]
@@ -4288,12 +4374,17 @@ def _prepare_retrieval_bundle(request: ChatRequest, *, force_live_llm: bool = Fa
                     if not facts.doc_hints and prev_facts.doc_hints:
                         if not (facts.article_refs and not has_followup_marker):
                             facts.doc_hints = prev_facts.doc_hints
-                    search_query_text = f"{prev_q} {question}"
+                    search_query_text = _expand_bilingual_search_query(f"{prev_q} {raw_clean_query}")
 
     effective_date = _resolve_effective_date(request.as_of_date, question, facts, effective_date)
 
     scope_guardrail = _check_scope_and_domain_guardrails(
-        question, search_query_text, facts, is_followup, effective_date
+        question,
+        search_query_text,
+        facts,
+        is_followup,
+        effective_date,
+        response_language=request.response_language,
     )
     if scope_guardrail is not None:
         return scope_guardrail
@@ -4557,9 +4648,11 @@ def _prepare_retrieval_bundle(request: ChatRequest, *, force_live_llm: bool = Fa
         hybrid_prompt_text += (
             "\n\n[LANGUAGE INSTRUCTION — ENGLISH LEGAL RESPONSE]\n"
             "Write your entire final answer in clear, professional English tailored for IT/legal compliance teams "
-            "and foreign tech enterprises operating in Vietnam. You MUST preserve official Vietnamese legal document codes "
-            "and citations verbatim (e.g., 'Điều 23 Nghị định 13/2023/NĐ-CP', 'Luật 91/2025/QH15', 'Nghị định 174/2026/NĐ-CP') "
-            "and keep every deterministic VND penalty figure exactly as calculated by the Symbolic Engine above — never alter or invent amounts or article numbers.\n"
+            "and foreign tech enterprises operating in Vietnam. Use ONLY English Markdown headings: "
+            "'### 1. Direct Legal Conclusion', '### 2. Legal Basis & Applicable Sanctions', and '### 3. Practical Notes' "
+            "(NEVER output Vietnamese headings such as 'Kết luận trọng tâm'). Preserve official Vietnamese legal document codes "
+            "and citations verbatim (e.g., 'Article 95, Decree 174/2026/NĐ-CP', 'Law 91/2025/QH15') "
+            "and keep every deterministic VND penalty figure exactly as calculated by the Symbolic Engine above.\n"
         )
 
     naive_prompt_text = ""
@@ -4602,6 +4695,7 @@ def _prepare_retrieval_bundle(request: ChatRequest, *, force_live_llm: bool = Fa
     return {
         "early_response": None,
         "question": question,
+        "response_language": request.response_language,
         "hybrid_prompt_text": hybrid_prompt_text,
         "naive_prompt_text": naive_prompt_text,
         "symbolic_reasoning": symbolic_reasoning,
@@ -4740,6 +4834,57 @@ def _synthesize_deterministic_hybrid_answer(bundle: dict[str, Any]) -> str:
         selected_calcs = all_calcs[:2]
 
     as_of_str = sr.get("as_of_date") or ""
+    is_en = str(bundle.get("response_language") or "vi").strip().lower() == "en"
+    if is_en:
+        def _en_subj(lbl: Any) -> str:
+            low = str(lbl or "").lower()
+            if "cá nhân" in low:
+                return "Individual"
+            if "tổ chức" in low:
+                return "Organization"
+            return str(lbl or "Subject")
+
+        def _en_vnd(disp: Any) -> str:
+            return str(disp or "").replace(".", ",").replace(" đồng", " VND")
+
+        en_lead = ["### 1. Direct Legal Conclusion"]
+        en_details = ["### 2. Legal Basis & Applicable Sanctions"]
+        if selected_calcs:
+            primary = selected_calcs[0]
+            primary_cite = _format_calc_citation(primary).replace("Điều ", "Article ").replace("Khoản ", "Clause ").replace("Điểm ", "Point ")
+            primary_results = [
+                r for r in (primary.get("calculations") or [])
+                if r.get("display") and str(r.get("display")).strip() != "?"
+            ]
+            if primary_results:
+                parts = [f"**{_en_subj(r.get('subject_label'))}**: **{_en_vnd(r.get('display'))}**" for r in primary_results[:2]]
+                en_lead.append(
+                    f"Under **{primary_cite}**"
+                    + (f" (as of **{as_of_str}**)" if as_of_str else "")
+                    + f", the applicable statutory sanction is {'; '.join(parts)}."
+                )
+            else:
+                en_lead.append(f"The directly applicable provision is **{primary_cite}**.")
+            for calc in selected_calcs[:2]:
+                cite_en = _format_calc_citation(calc).replace("Điều ", "Article ").replace("Khoản ", "Clause ").replace("Điểm ", "Point ")
+                en_details.append(f"- **Legal Basis:** **{cite_en}**")
+                for res in calc.get("calculations", []):
+                    if res.get("display"):
+                        en_details.append(
+                            f"  + **Sanction for {_en_subj(res.get('subject_label'))}:** **{_en_vnd(res.get('display'))}**"
+                        )
+                compact_s = _compact_sanctions_text(calc.get("sanctions"))
+                if compact_s:
+                    en_details.append(f"  + **Remedial / Additional Measures:** {compact_s}")
+        else:
+            en_lead.append(
+                "Below are the core statutory provisions retrieved from Vietnam's IT & Cybersecurity Law corpus"
+                + (f" (as of **{as_of_str}**):" if as_of_str else ":")
+            )
+            for src in sources[:3]:
+                en_details.append(f"- **{src.get('title', 'Legal Instrument')} — {src.get('article', '')}:** {str(src.get('snippet') or '')[:350]}")
+        return "\n\n".join(["\n".join(en_lead), "\n".join(en_details)])
+
     lead_lines: list[str] = ["### 1. Kết luận trọng tâm"]
     if selected_calcs:
         primary = selected_calcs[0]
@@ -5103,7 +5248,10 @@ async def _execute_chat(request: ChatRequest, *, force_live_llm: bool = False) -
         early.setdefault(
             "suggested_followups",
             generate_suggested_followups(
-                request.question, early.get("symbolic_reasoning"), early.get("sources")
+                request.question,
+                early.get("symbolic_reasoning"),
+                early.get("sources"),
+                language=request.response_language,
             ),
         )
         return early
@@ -5165,7 +5313,10 @@ async def _execute_chat(request: ChatRequest, *, force_live_llm: bool = False) -
         "effective_as_of": bundle["effective_as_of"],
         "evidence_state": bundle["evidence_state"],
         "suggested_followups": generate_suggested_followups(
-            request.question, bundle["symbolic_reasoning"], bundle["sources"]
+            request.question,
+            bundle["symbolic_reasoning"],
+            bundle["sources"],
+            language=request.response_language,
         ),
     }
     is_valid_answer = (
@@ -5176,6 +5327,62 @@ async def _execute_chat(request: ChatRequest, *, force_live_llm: bool = False) -
     if not request.history and is_valid_answer:
         _response_cache_put(_CHAT_CACHE, cache_key, response_payload, _CHAT_CACHE_LIMIT)
     return response_payload
+
+
+async def _stream_from_candidates_with_recovery(
+    stream_candidates: list[Any],
+    prompt_text: str,
+    *,
+    primary_llm: Any = None,
+):
+    """Stream token an toàn qua danh sách mô hình: nếu gặp 503/lỗi giữa dòng sẽ hủy phần cắt cụt và chuyển dự phòng."""
+    any_emitted_before = False
+    for cand in stream_candidates:
+        chunks: list[str] = []
+        emitted_this_cand = False
+        if any_emitted_before:
+            yield ("reset", "")
+            any_emitted_before = False
+        try:
+            async for chunk in cand.astream(prompt_text):
+                token = _extract_llm_content(chunk)
+                if token:
+                    chunks.append(token)
+                    emitted_this_cand = True
+                    any_emitted_before = True
+                    yield ("token", token)
+            if chunks:
+                yield ("final", "".join(chunks))
+                return
+        except Exception as exc:
+            err_msg = str(exc)
+            print(f"[THÔNG BÁO Stream LLM lỗi -> Chuyển mô hình dự phòng]: {err_msg}")
+            if emitted_this_cand:
+                chunks.clear()
+                yield ("reset", "")
+                any_emitted_before = False
+            if "402" in err_msg and primary_llm is not None and cand is primary_llm:
+                try:
+                    compact_llm = create_llm(temperature=0.1, max_tokens=550)
+                    retry_chunks: list[str] = []
+                    emitted_retry = False
+                    async for chunk in compact_llm.astream(prompt_text):
+                        token = _extract_llm_content(chunk)
+                        if token:
+                            retry_chunks.append(token)
+                            emitted_retry = True
+                            any_emitted_before = True
+                            yield ("token", token)
+                    if retry_chunks:
+                        yield ("final", "".join(retry_chunks))
+                        return
+                except Exception as retry_exc:
+                    print(f"[THÔNG BÁO Stream Retry max_tokens=550 lỗi]: {retry_exc}")
+                    if emitted_retry:
+                        yield ("reset", "")
+                        any_emitted_before = False
+                    if "402" in str(retry_exc):
+                        _mark_primary_llm_credit_blocked(60.0)
 
 
 @app.post("/chat/stream")
@@ -5196,7 +5403,10 @@ async def chat_stream_endpoint(request: ChatRequest):
     if cached_res is not None:
         async def _cached_gen():
             followups = cached_res.get("suggested_followups") or generate_suggested_followups(
-                request.question, cached_res.get("symbolic_reasoning"), cached_res.get("sources")
+                request.question,
+                cached_res.get("symbolic_reasoning"),
+                cached_res.get("sources"),
+                language=request.response_language,
             )
             yield json.dumps({
                 "type": "meta",
@@ -5223,7 +5433,10 @@ async def chat_stream_endpoint(request: ChatRequest):
             if bundle["early_response"] is not None:
                 early = bundle["early_response"]
                 early_followups = early.get("suggested_followups") or generate_suggested_followups(
-                    request.question, early.get("symbolic_reasoning"), early.get("sources")
+                    request.question,
+                    early.get("symbolic_reasoning"),
+                    early.get("sources"),
+                    language=request.response_language,
                 )
                 yield json.dumps({
                     "type": "meta",
@@ -5249,7 +5462,10 @@ async def chat_stream_endpoint(request: ChatRequest):
                 return
 
             stream_followups = generate_suggested_followups(
-                request.question, bundle["symbolic_reasoning"], bundle["sources"]
+                request.question,
+                bundle["symbolic_reasoning"],
+                bundle["sources"],
+                language=request.response_language,
             )
             # Bước 1: Gửi NGAY LẬP TỨC (< 0.2s) Đồ thị Neo4j 3D + Dấu vết Logic + Nguồn trích dẫn cho Frontend!
             yield json.dumps({
@@ -5295,34 +5511,27 @@ async def chat_stream_endpoint(request: ChatRequest):
                     stream_candidates.append(llm)
                 if fallback_llm is not None:
                     stream_candidates.append(fallback_llm)
-                for cand in stream_candidates:
-                    if full_chunks:
-                        break
-                    try:
-                        async for chunk in cand.astream(bundle["hybrid_prompt_text"]):
-                            token = _extract_llm_content(chunk)
-                            if token:
-                                full_chunks.append(token)
-                                yield json.dumps({"type": "token", "content": token}, ensure_ascii=False) + "\n"
-                    except Exception as exc:
-                        err_msg = str(exc)
-                        print(f"[THÔNG BÁO Stream LLM lỗi -> Chuyển mô hình dự phòng]: {err_msg}")
-                        if "402" in err_msg and not full_chunks and cand is llm:
-                            try:
-                                compact_llm = create_llm(temperature=0.1, max_tokens=550)
-                                async for chunk in compact_llm.astream(bundle["hybrid_prompt_text"]):
-                                    token = _extract_llm_content(chunk)
-                                    if token:
-                                        full_chunks.append(token)
-                                        yield json.dumps({"type": "token", "content": token}, ensure_ascii=False) + "\n"
-                            except Exception as retry_exc:
-                                print(f"[THÔNG BÁO Stream Retry max_tokens=550 lỗi]: {retry_exc}")
-                                if "402" in str(retry_exc) and fallback_llm is not None:
-                                    _mark_primary_llm_credit_blocked(60.0)
-                if not full_chunks:
+                if backup_fallback_llm is not None:
+                    stream_candidates.append(backup_fallback_llm)
+                completed_text = ""
+                async for evt_kind, payload in _stream_from_candidates_with_recovery(
+                    stream_candidates,
+                    bundle["hybrid_prompt_text"],
+                    primary_llm=llm,
+                ):
+                    if evt_kind == "token":
+                        yield json.dumps({"type": "token", "content": payload}, ensure_ascii=False) + "\n"
+                    elif evt_kind == "reset":
+                        yield json.dumps({"type": "reset"}, ensure_ascii=False) + "\n"
+                    elif evt_kind == "final":
+                        completed_text = payload
+                if completed_text:
+                    full_chunks.append(completed_text)
+                else:
                     used_llm_fallback = True
                     fallback_text = _synthesize_deterministic_hybrid_answer(bundle)
                     full_chunks.append(fallback_text)
+                    yield json.dumps({"type": "reset"}, ensure_ascii=False) + "\n"
                     yield json.dumps({"type": "token", "content": fallback_text}, ensure_ascii=False) + "\n"
 
             final_answer = "".join(full_chunks)

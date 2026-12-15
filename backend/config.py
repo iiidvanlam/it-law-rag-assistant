@@ -84,8 +84,16 @@ def create_llm(temperature: float = 0.0, timeout: int | None = None, max_tokens:
     )
 
 
-def create_fallback_llm(temperature: float = 0.1, max_tokens: int = 900):
-    """Khởi tạo LLM dự phòng bằng Google Gemini khi OpenRouter/DeepSeek hết credit (402) hoặc giới hạn (429)."""
+def create_fallback_llm(
+    temperature: float = 0.1,
+    max_tokens: int = 3072,
+    model_override: str | None = None,
+):
+    """Khởi tạo LLM dự phòng bằng Google Gemini khi OpenRouter/DeepSeek hết credit (402) hoặc giới hạn (429).
+
+    Các mô hình Gemini 3.5 tính cả internal thinking tokens vào `max_output_tokens`, nên cần trần >= 2048
+    (mặc định 3072) kết hợp `reasoning_effort="low"` để phản hồi nhanh (~1-2s) và không bị cắt cụt giữa chừng.
+    """
     load_dotenv(BACKEND_DIR / ".env", override=True)
     api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
     if not api_key:
@@ -93,14 +101,17 @@ def create_fallback_llm(temperature: float = 0.1, max_tokens: int = 900):
     try:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        model_name = os.getenv("GEMINI_CHAT_MODEL", GEMINI_CHAT_MODEL)
+        model_name = (model_override or os.getenv("GEMINI_CHAT_MODEL", GEMINI_CHAT_MODEL)).strip()
+        effective_tokens = max(int(max_tokens or 3072), 2048)
         kwargs: dict[str, object] = {
             "model": model_name,
             "google_api_key": api_key,
-            "max_output_tokens": max_tokens,
-            "timeout": 25,
+            "max_output_tokens": effective_tokens,
+            "timeout": 30,
         }
-        if "3.5" not in model_name:
+        if "3.5" in model_name:
+            kwargs["reasoning_effort"] = "low"
+        else:
             kwargs["temperature"] = temperature
         return ChatGoogleGenerativeAI(**kwargs)
     except Exception:

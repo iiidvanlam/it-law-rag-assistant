@@ -108,6 +108,8 @@ export function PrecedentSearchPage({
             <div className="lx-ws-pill-input-wrap">
               <Search size={18} className="lx-ws-pill-icon" aria-hidden="true" />
               <input
+                id="lexit-prec-search"
+                name="precedentQuery"
                 type="search"
                 className="lx-ws-pill-input"
                 value={query}
