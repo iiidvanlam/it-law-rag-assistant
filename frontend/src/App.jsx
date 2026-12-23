@@ -1282,7 +1282,7 @@ function App() {
                 <div className="topbar-left" style={!sidebarOpen ? { paddingLeft: '2.75rem' } : undefined}>
                   <div className="model-selector-pill">
                     <Scale size={16} className="model-icon" />
-                    <span className="model-name">LexIT Neuro-Symbolic</span>
+                    <span className="model-name">LexIT</span>
                     <span className="model-version">2.2 Hybrid</span>
                   </div>
                 </div>
@@ -1344,7 +1344,7 @@ function App() {
                           </div>
                           <div className="chatgpt-bot-content">
                             <div className="bot-author-line">
-                              <span className="bot-author-name">LexIT Neuro-Symbolic</span>
+                              <span className="bot-author-name">LexIT</span>
                               <span className="bot-author-badge">Hybrid AI</span>
                             </div>
 

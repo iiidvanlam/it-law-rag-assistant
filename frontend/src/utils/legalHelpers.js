@@ -72,6 +72,12 @@ export function cleanLegalMarkdown(rawText) {
   text = text.replace(/- Quy tắc \[([A-Z0-9_]+)\]:/g, (_, code) => `- ${formatRuleBadge(code)}:`);
   text = text.replace(/\s*[-—]\s*https?:\/\/\S+\)/g, ')');
   text = text.replace(/ <= /g, ' ≤ ').replace(/ -> /g, ' → ');
+  text = text
+    .replace(/^\s*#{1,4}\s*(?:1\.\s*)?(?:Kết luận trọng tâm|Direct Legal Conclusion)\s*\r?\n+/im, '')
+    .replace(/^\s*#{1,4}\s*(?:2\.\s*)?Căn cứ\s*&\s*Mức xử lý cụ thể\s*$/gim, '### Phân tích pháp lý')
+    .replace(/^\s*#{1,4}\s*(?:3\.\s*)?Lưu ý áp dụng\s*$/gim, '### Lưu ý quan trọng')
+    .replace(/^\s*#{1,4}\s*(?:2\.\s*)?Legal Basis\s*&\s*Applicable Sanctions\s*$/gim, '### Legal Analysis & Basis')
+    .replace(/^\s*#{1,4}\s*(?:3\.\s*)?Practical Notes\s*$/gim, '### Key Notes');
   return text;
 }
 

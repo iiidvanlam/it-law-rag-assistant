@@ -357,7 +357,7 @@ export function AuthPage({
         </main>
 
         <footer className="lexit-auth-page-footer">
-          <span>LexIT Neuro-Symbolic Legal AI • Xác thực Email OTP & Google OAuth 2.0</span>
+          <span>LexIT Legal AI • Xác thực Email OTP & Google OAuth 2.0</span>
         </footer>
       </div>
     </div>

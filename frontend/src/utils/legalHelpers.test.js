@@ -384,3 +384,23 @@ test('redactPiiForTitle masks phone numbers, CCCD, and emails while preserving s
   assert.match(safe, /174\/2026\/NĐ-CP/);
   assert.match(safe, /Điều 95/);
 });
+
+test('cleanLegalMarkdown strips stiff lead heading and polishes legacy numbered section headings', () => {
+  const legacy = [
+    '### 1. Kết luận trọng tâm',
+    'Cá nhân bị phạt từ **10.000.000 đồng đến 15.000.000 đồng**.',
+    '',
+    '### 2. Căn cứ & Mức xử lý cụ thể',
+    '- **Căn cứ áp dụng:** Khoản 1 Điều 95 Nghị định 174/2026/NĐ-CP.',
+    '',
+    '### 3. Lưu ý áp dụng',
+    '- Có hiệu lực từ 01/07/2026.',
+  ].join('\n');
+  const cleaned = cleanLegalMarkdown(legacy);
+  assert.doesNotMatch(cleaned, /Kết luận trọng tâm/);
+  assert.doesNotMatch(cleaned, /Căn cứ & Mức xử lý cụ thể/);
+  assert.doesNotMatch(cleaned, /Lưu ý áp dụng/);
+  assert.match(cleaned, /^Cá nhân bị phạt/);
+  assert.match(cleaned, /### Phân tích pháp lý/);
+  assert.match(cleaned, /### Lưu ý quan trọng/);
+});

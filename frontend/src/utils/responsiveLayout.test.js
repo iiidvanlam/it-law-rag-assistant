@@ -169,3 +169,17 @@ test('frontend has zero mobile-app safe-area CSS hacks, zero PGVector UI copy, P
   assert.equal(appJsx.includes('createBlankConversation()'), true, 'App.jsx must use createBlankConversation() for fresh threads');
   assert.equal(appJsx.includes("evt.type === 'reset'"), true, 'Stream reader must reset partial text on mid-stream failover');
 });
+
+test('user-facing frontend chrome omits Neuro-Symbolic branding across App, AuthPage, and index.html', () => {
+  const authPageJsx = fs.readFileSync(
+    path.resolve(__dirname, '..', 'components', 'Auth', 'AuthPage.jsx'),
+    'utf8'
+  );
+  const indexHtml = fs.readFileSync(
+    path.resolve(__dirname, '..', '..', 'index.html'),
+    'utf8'
+  );
+  assert.equal(appJsx.includes('Neuro-Symbolic'), false, 'App.jsx must not display Neuro-Symbolic');
+  assert.equal(authPageJsx.includes('Neuro-Symbolic'), false, 'AuthPage.jsx must not display Neuro-Symbolic');
+  assert.equal(indexHtml.includes('Neuro-Symbolic'), false, 'index.html must not display Neuro-Symbolic');
+});

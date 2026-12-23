@@ -54,7 +54,9 @@ class LlmFailoverConfigTests(unittest.TestCase):
 class PromptAndDeterministicFormattingTests(unittest.TestCase):
     def test_neuro_symbolic_prompt_enforces_concise_bold_direct_style(self) -> None:
         prompt = main.NEURO_SYMBOLIC_PROMPT
-        self.assertIn("### 1. Kết luận trọng tâm", prompt)
+        self.assertNotIn("### 1. Kết luận trọng tâm", prompt)
+        self.assertNotIn("### 2. Căn cứ & Mức xử lý cụ thể", prompt)
+        self.assertIn("### Phân tích pháp lý", prompt)
         self.assertIn("**", prompt)
         self.assertRegex(prompt.lower(), r"không\s+chép\s+nguyên\s+văn|không\s+bê\s+nguyên\s+văn")
 
@@ -105,7 +107,10 @@ class PromptAndDeterministicFormattingTests(unittest.TestCase):
             ],
         }
         ans = main._synthesize_deterministic_hybrid_answer(bundle)
-        self.assertIn("### 1. Kết luận trọng tâm", ans)
+        self.assertNotIn("### 1. Kết luận trọng tâm", ans)
+        self.assertNotIn("### 2. Căn cứ & Mức xử lý cụ thể", ans)
+        self.assertIn("### Phân tích pháp lý", ans)
+        self.assertTrue(ans.lstrip().startswith("Căn cứ **"))
         self.assertIn("**10.000.000 đồng - 15.000.000 đồng**", ans)
         self.assertIn("**Cá nhân**", ans)
         self.assertNotIn("Trích dẫn nguồn [", ans)
@@ -169,7 +174,6 @@ class SocialUserRankingAndVerifierTests(unittest.TestCase):
             "sources": [],
         }
         concise_llm_answer = (
-            "### 1. Kết luận trọng tâm\n"
             "Cá nhân đăng tin sai sự thật lên Facebook bị phạt tiền từ **10.000.000 đồng đến 15.000.000 đồng** "
             "theo **Điểm a Khoản 1 Điều 95 Nghị định 174/2026/NĐ-CP**."
         )
@@ -404,13 +408,27 @@ class StressTestBugFixesTests(unittest.TestCase):
             "sources": [],
         }
         en_fallback = _synthesize_deterministic_hybrid_answer(bundle)
-        self.assertIn("### 1. Direct Legal Conclusion", en_fallback)
+        self.assertNotIn("### 1. Direct Legal Conclusion", en_fallback)
+        self.assertIn("### Legal Analysis & Basis", en_fallback)
         self.assertNotIn("Kết luận trọng tâm", en_fallback)
+        self.assertNotIn("Phân tích pháp lý", en_fallback)
         self.assertIn("10,000,000", en_fallback)
 
         verified = _verify_and_guard_llm_output("Posting fake news is prohibited.", bundle)
         self.assertIn("Statutory Fine Range (Symbolic Engine)", verified)
         self.assertNotIn("Khung phạt chuẩn hóa", verified)
+
+    def test_vietnamese_guardrail_reply_omits_neuro_symbolic_jargon(self) -> None:
+        from datetime import date
+        from legal_rules import analyze_question
+        from main import _check_scope_and_domain_guardrails
+
+        q = "Hôm nay thời tiết Cần Thơ có mưa không?"
+        res = _check_scope_and_domain_guardrails(
+            q, q, analyze_question(q), False, date(2026, 12, 15), response_language="vi"
+        )
+        self.assertIsNotNone(res)
+        self.assertNotIn("Neuro-Symbolic", res["early_response"]["answer"])
 
 
 if __name__ == "__main__":
