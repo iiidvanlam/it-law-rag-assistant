@@ -914,7 +914,7 @@ _PII_LABELED_STK_RE = re.compile(
     r"(?i)(\b(?:STK|số\s+tài\s+khoản|tài\s+khoản\s+ngân\s+hàng)\s*[:#-]?\s*)(\d{8,16})\b"
 )
 _PII_VN_PHONE_RE = re.compile(
-    r"(?<!\d)(?:\+84|0)(?:3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-9])(?:[.\-\s]?\d){7}(?!\d)"
+    r"(?<!\d)(?:\+84[.\- ]?|0)(?:3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-9])(?:[.\-\s]?\d){7}(?!\d)"
 )
 _PII_TYPE_LABELS_VI: dict[str, str] = {
     "email": "Email",

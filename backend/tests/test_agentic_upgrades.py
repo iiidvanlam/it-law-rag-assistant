@@ -259,6 +259,45 @@ class ThreeStageContractRedliningTests(unittest.TestCase):
         amended = [f for f in report["findings"] if (f.get("redline") or {}).get("action") == "AMEND_CLAUSE"]
         self.assertTrue(any(f.get("matched_clause_ref") in {"Điều 1", "Điều 2"} for f in amended))
 
+    def test_generate_legal_draft_redacts_pii_before_llm_invoke(self) -> None:
+        captured_prompts: list[str] = []
+
+        class _FakeLlm:
+            def invoke(self, prompt: str):
+                captured_prompts.append(prompt)
+                return type(
+                    "Resp",
+                    (),
+                    {
+                        "content": (
+                            "# THÔNG BÁO SỰ CỐ ĐÃ CHUẨN HÓA\n\n"
+                            "Căn cứ Luật 91/2025/QH15 và Nghị định 13/2023/NĐ-CP Điều 23, "
+                            "đơn vị báo cáo [SĐT_ĐÃ_ẨN] xác nhận đã tiếp nhận thông tin sự cố."
+                        )
+                    },
+                )()
+
+        result = workspace_tools.generate_legal_draft(
+            template_type="DATA_BREACH_72H",
+            party_a="Công ty ABC (SĐT 0912345678)",
+            party_b="Cục An ninh mạng (email contact@victim.vn)",
+            incident_or_scope="Lộ dữ liệu CCCD 001099012345 của khách hàng",
+            as_of="2026-11-02",
+            llm=_FakeLlm(),
+            use_llm=True,
+        )
+
+        self.assertTrue(result["llm_refined"])
+        self.assertEqual(len(captured_prompts), 1)
+        prompt_sent = captured_prompts[0]
+        self.assertNotIn("0912345678", prompt_sent)
+        self.assertNotIn("001099012345", prompt_sent)
+        self.assertNotIn("contact@victim.vn", prompt_sent)
+        self.assertIn("[SĐT_ĐÃ_ẨN]", prompt_sent)
+        self.assertIn("[CCCD_ĐÃ_ẨN]", prompt_sent)
+        self.assertIn("[EMAIL_ĐÃ_ẨN]", prompt_sent)
+        self.assertIn("91/2025/QH15", prompt_sent)
+
 
 class McpServerAndAgenticApiTests(unittest.TestCase):
     def test_mcp_protocol_lifecycle_and_tool_calls(self) -> None:

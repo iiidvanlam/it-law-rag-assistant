@@ -9,7 +9,7 @@ Hệ thống tư vấn pháp luật chuyên sâu về **Công nghệ thông tin,
 2. **Đồ thị Tri thức Pháp lý (Symbolic Knowledge Graph):** Neo4j 5.26 mô hình hóa cấu trúc văn bản phân cấp 4 tầng (*Văn bản $\rightarrow$ Chương $\rightarrow$ Mục $\rightarrow$ Điều $\rightarrow$ Khoản $\rightarrow$ Điểm*), phân loại chuẩn hóa quy phạm (*NormType: Nghĩa vụ, Quyền, Cấm đoán, Điều kiện, Ngoại lệ*).
 3. **Động cơ Suy luận Luật tất định (Deterministic Rule Engine):** Tính toán chính xác tuyệt đối khung tiền phạt (nguyên tắc x2 với tổ chức, 1/2 với cá nhân theo Điều 4 NĐ 15/2020), trần phạt độ tuổi vị thành niên theo Điều 5, Điều 22 và Điều 134 Luật XLVPHC (14–16 tuổi chỉ cảnh cáo, 16–18 tuổi tối đa 1/2 mức phạt người thành niên), ngoại lệ người chơi game (Điều 106), và quy tắc chuyển hóa hình sự (Điều 285, 286, 287, 288, 289, 290 Bộ luật Hình sự 2015).
 4. **Thị giác Máy tính & OCR Bằng chứng (Computer Vision / Evidence OCR):** Bóc tách và kiểm duyệt ảnh chụp màn hình vi phạm mạng xã hội, tin nhắn lừa đảo, hợp đồng điện tử (`.png`, `.jpg`, `.webp`, `.pdf`, `.docx`, `.txt`) bằng Tesseract OCR và PyMuPDF.
-5. **Giao diện Giải trình Trực quan 3D (Explainable AI - XAI):** Trực quan hóa tương tác mạng lưới đồ thị tri thức bằng Engine 3D Canvas tương tác thuần (`KnowledgeGraph3D` chạy trực tiếp trên React 19, không phụ thuộc thư viện đồ họa bên ngoài) và hiển thị chi tiết từng bước suy luận logic (*Symbolic Proof Trace*).
+5. **Giao diện Giải trình Trực quan (Explainable AI - XAI):** Hiển thị chi tiết từng bước suy luận logic (*Symbolic Proof Trace*), ngăn kéo tra cứu nguồn trích dẫn văn bản quy phạm pháp luật (*Source Citation Drawer*) và trình khám phá văn bản / chuyển tiếp điều khoản giữa các thời kỳ hiệu lực.
 6. **Agentic Legal AI & MCP Native (`backend/mcp_server.py`):**
    - **PII Privacy Guard (Luật 91/2025/QH15):** Tự động ẩn danh SĐT, CCCD/CMND, Email, STK trước khi gọi LLM ngoại vi mà vẫn bảo toàn tiền phạt và số hiệu luật.
    - **CRAG Multi-Action Decomposition:** Tự động tách câu hỏi tình huống nhiều hành vi (`vừa ... vừa ...`, `đồng thời`, `;`) và hợp nhất căn cứ pháp lý không trùng lặp.
@@ -42,7 +42,7 @@ flowchart TD
     
     RuleEngine --> FusionLLM["Hợp nhất Tri thức & LLM (DeepSeek / Gemini)\n(Sinh lời tư vấn dựa trên sự thật logic đã chứng minh)"]
     
-    FusionLLM --> WebUI["Giao diện Web React Vite\n• Câu trả lời tư vấn chuẩn xác 100%\n• Đối chứng A/B: Naive RAG vs Hybrid RAG\n• Đồ thị Neo4j 3D & Dấu vết XAI trực quan"]
+    FusionLLM --> WebUI["Giao diện Web React Vite\n• Câu trả lời tư vấn chuẩn xác 100%\n• Đối chứng A/B: Naive RAG vs Hybrid RAG\n• Đồ thị tri thức Neo4j & Dấu vết XAI trực quan"]
 ```
 
 ---
@@ -84,7 +84,7 @@ Hệ thống được nạp và phân tích cú pháp tự động (`backend/leg
 - Hệ điều hành: Windows 10/11, macOS, hoặc Linux.
 - Python 3.12 trở lên.
 - Node.js 18 trở lên.
-- Docker & Docker Desktop (đang chạy).
+- Docker & Docker Engine / Docker Compose (đang chạy).
 
 ---
 
@@ -123,7 +123,7 @@ py -m venv .venv
 python -m pip install -r backend/requirements.txt
 ```
 
-Chạy bộ kiểm thử tự động để xác nhận toàn bộ 92 unit tests đều passed:
+Chạy bộ kiểm thử tự động để xác nhận toàn bộ **165 backend unit tests** và **44 frontend unit tests** đều passed:
 ```powershell
 python -m unittest discover -s backend/tests -v
 ```
@@ -141,7 +141,7 @@ python backend/graph_ingest.py --no-llm
 
 ---
 
-### Bước 5: Khởi động Ứng dụng
+### Bước 5: Khởi động Hệ thống
 
 **Cửa sổ Terminal 1 - Backend FastAPI:**
 ```powershell

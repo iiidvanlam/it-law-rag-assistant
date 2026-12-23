@@ -1759,10 +1759,6 @@ def _extract_token_sequence(text: str) -> list[str]:
     return [tok for tok in re.findall(r"[a-z0-9]{2,}", norm) if tok not in _INTERNAL_RULE_STOPWORDS]
 
 
-def _extract_significant_tokens(text: str) -> list[str]:
-    return list(dict.fromkeys(_extract_token_sequence(text)))
-
-
 def _merge_pii_guards(primary: dict[str, Any], secondary: dict[str, Any] | None) -> dict[str, Any]:
     if not secondary or int(secondary.get("redacted_count") or 0) <= 0:
         return primary
@@ -2262,10 +2258,12 @@ def generate_legal_draft(
     llm_refined = False
     if use_llm and llm is not None:
         try:
+            pii_guard = redact_sensitive_pii(draft_md)
+            redacted_draft = pii_guard["redacted_text"]
             prompt = (
                 "Bạn là luật sư CNTT Việt Nam. Hãy chuẩn hóa văn phong hành chính - pháp lý trang trọng cho bản thảo dưới đây "
                 "nhưng PHẢI GIỮ NGUYÊN 100% số hiệu văn bản luật và Điều khoản viện dẫn, tuyệt đối KHÔNG thêm mức phạt tiền:\n\n"
-                f"{draft_md}"
+                f"{redacted_draft}"
             )
             res = llm.invoke(prompt)
             content = getattr(res, "content", str(res)).strip()

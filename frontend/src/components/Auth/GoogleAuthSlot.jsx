@@ -180,7 +180,7 @@ export function GoogleAuthSlot({
               <ol className="lexit-auth-guide-list">
                 <li>
                   Chạy <code>python main.py</code> trong thư mục <code>backend/</code> (và bật{' '}
-                  <strong>Docker Desktop</strong> chạy <code>docker compose up -d</code> cho PostgreSQL).
+                  <strong>Docker Engine</strong> chạy <code>docker compose up -d</code> cho PostgreSQL).
                 </li>
               </ol>
               <div className="lexit-auth-guide-actions">

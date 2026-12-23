@@ -35,3 +35,6 @@ project_code_context*.txt
 .cursorrules
 AGENTS.md
 
+# Local DNC thesis report build outputs (~37 MB binaries & personal MSSV)
+report_dnc/
+

@@ -380,6 +380,28 @@ class FastApiHardeningTests(unittest.TestCase):
         validated = main.LegalDraftResponse.model_validate(draft_payload)
         self.assertFalse(validated.llm_refined)
 
+    def test_graph_overview_registered_in_rate_limits(self) -> None:
+        self.assertIn("/graph/overview", main._RATE_LIMITS)
+        limit, window = main._RATE_LIMITS["/graph/overview"]
+        self.assertGreater(limit, 0)
+        self.assertGreater(window, 0)
+
+    def test_redact_sensitive_pii_handles_spaced_plus84_and_preserves_citations(self) -> None:
+        from legal_rules import redact_sensitive_pii
+
+        raw = (
+            "Liên hệ anh Nam qua +84 912 345 678 hoặc 0912 345 678. "
+            "Đối chiếu Luật 91/2025/QH15, Thông tư 03/2025 và ngày 01/07/2026."
+        )
+        res = redact_sensitive_pii(raw)
+        redacted = res["redacted_text"]
+        self.assertNotIn("+84 912 345 678", redacted)
+        self.assertNotIn("0912 345 678", redacted)
+        self.assertEqual(res["counts_by_type"].get("phone"), 2)
+        self.assertIn("91/2025/QH15", redacted)
+        self.assertIn("03/2025", redacted)
+        self.assertIn("01/07/2026", redacted)
+
 
 class BenchmarkEntrypointTests(unittest.TestCase):
     def test_evaluate_benchmark_uses_asyncio_run_not_coro_send(self) -> None:

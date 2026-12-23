@@ -173,6 +173,7 @@ _RATE_LIMITS = {
     "/chat/stream": (30, 60),
     "/analyze-evidence": (5, 60),
     "/benchmark/run": (1, 60),
+    "/graph/overview": (30, 60),
     "/penalty/simulate": (60, 60),
     "/auth/register": (20, 60),
     "/auth/otp/request": (10, 60),
@@ -3322,15 +3323,7 @@ def _append_overview_row_to_graph(
         graph.add_edge(cl_id, a_id, "PART_OF")
 
 
-@app.get("/graph/overview", response_model=GraphOverviewResponse)
-def graph_overview(doc_code: str | None = None, limit: int = Query(default=110, ge=1, le=300)):
-    """Trả về thống kê toàn cục của Neo4j và mạng lưới Đồ thị 3D trực tiếp từ cơ sở dữ liệu Neo4j."""
-    limit_int = int(limit if isinstance(limit, int) else getattr(limit, "default", 110) or 110)
-    cache_key = f"{doc_code or 'ALL'}:{limit_int}"
-    cached = _response_cache_get(_OVERVIEW_CACHE, cache_key, 120.0)
-    if cached is not None:
-        return cached
-
+def _build_graph_overview_payload(doc_code: str | None, limit_int: int, cache_key: str) -> dict[str, Any]:
     offline_payload = {
         "stats": {
             "nodes": {},
@@ -3467,6 +3460,17 @@ def graph_overview(doc_code: str | None = None, limit: int = Query(default=110, 
             print(f"[CẢNH BÁO /graph/overview Offline]: {exc}")
             return offline_payload
         raise HTTPException(status_code=500, detail=f"Không thể truy vấn đồ thị Neo4j: {exc}") from exc
+
+
+@app.get("/graph/overview", response_model=GraphOverviewResponse)
+def graph_overview(doc_code: str | None = None, limit: int = Query(default=110, ge=1, le=300)):
+    """Trả về thống kê toàn cục của Neo4j và mạng lưới Đồ thị 3D trực tiếp từ cơ sở dữ liệu Neo4j."""
+    limit_int = int(limit if isinstance(limit, int) else getattr(limit, "default", 110) or 110)
+    cache_key = f"{doc_code or 'ALL'}:{limit_int}"
+    cached = _response_cache_get(_OVERVIEW_CACHE, cache_key, 120.0)
+    if cached is not None:
+        return cached
+    return _build_graph_overview_payload(doc_code, limit_int, cache_key)
 
 
 # Bộ phân loại Miền 2 Trục (Domain x Legal Intent) & Danh sách Chặn Ngoài Ngành
@@ -5608,87 +5612,91 @@ class EvidenceRequest(BaseModel):
     content_base64: str = Field(min_length=1, max_length=MAX_EVIDENCE_B64_CHARS)
 
 
+async def _process_evidence_request(req: EvidenceRequest) -> dict[str, Any]:
+    suffix = Path(req.filename or "evidence.png").suffix.lower()
+    if suffix not in SUPPORTED_SUFFIXES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Định dạng '{suffix}' chưa hỗ trợ. Hỗ trợ: {', '.join(sorted(SUPPORTED_SUFFIXES))}",
+        )
+
+    try:
+        raw_bytes = base64.b64decode(req.content_base64, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise HTTPException(status_code=400, detail="Dữ liệu file base64 không hợp lệ.") from exc
+    if len(raw_bytes) > MAX_EVIDENCE_BYTES:
+        raise HTTPException(status_code=413, detail="Tệp bằng chứng vượt giới hạn 10 MB.")
+
+    try:
+        if suffix == ".pdf" and legal_parser_module.fitz is not None:
+            with legal_parser_module.fitz.open(stream=raw_bytes, filetype="pdf") as evidence_pdf:
+                if len(evidence_pdf) > MAX_EVIDENCE_PAGES:
+                    raise HTTPException(status_code=413, detail=f"PDF vượt giới hạn {MAX_EVIDENCE_PAGES} trang.")
+        elif suffix in legal_parser_module.IMAGE_SUFFIXES and legal_parser_module.Image is not None:
+            from io import BytesIO
+
+            with legal_parser_module.Image.open(BytesIO(raw_bytes)) as evidence_image:
+                frames = getattr(evidence_image, "n_frames", 1)
+                width, height = evidence_image.size
+                if frames > MAX_EVIDENCE_PAGES:
+                    raise HTTPException(status_code=413, detail=f"Ảnh nhiều khung vượt giới hạn {MAX_EVIDENCE_PAGES} khung.")
+                if width * height > MAX_IMAGE_PIXELS:
+                    raise HTTPException(status_code=413, detail="Ảnh vượt giới hạn 40 megapixel.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Không đọc được cấu trúc tệp bằng chứng.") from exc
+
+    def _extract_sync() -> str:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(raw_bytes)
+            tmp_path = Path(tmp.name)
+        try:
+            pages = _read_pages(tmp_path, use_cache=False)
+            return normalize_text("\n".join(p for p in pages if p and p.strip()))
+        except Exception:
+            return ""
+        finally:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    extracted = (await asyncio.to_thread(_extract_sync)).strip()
+    if _INJECTION_PATTERN.search(extracted):
+        extracted = _INJECTION_PATTERN.sub("[CẢNH BÁO: Đã trung hòa chỉ thị khả nghi trong bằng chứng]", extracted)
+    pii_guard = redact_sensitive_pii(extracted)
+    safe_extracted = f"<untrusted_evidence_ocr>\n{pii_guard['redacted_text']}\n</untrusted_evidence_ocr>"
+
+    ocr_words = re.findall(r"[a-zA-ZÀ-ỹ]{2,}", extracted)
+    detected_facts = analyze_question(extracted) if extracted else analyze_question("")
+    is_valid_evidence = len(ocr_words) >= 4 and _has_domain_relevance(extracted, detected_facts)
+
+    rejection_reason = None
+    if not is_valid_evidence:
+        if len(ocr_words) < 4:
+            rejection_reason = "Ảnh/tài liệu không chứa văn bản đọc được (OCR không tìm thấy nội dung chữ)."
+        else:
+            rejection_reason = "Nội dung trong ảnh không có dấu hiệu liên quan đến Pháp luật CNTT, An ninh mạng hay Mạng xã hội."
+
+    return {
+        "filename": req.filename,
+        "char_count": len(extracted),
+        "word_count": len(ocr_words),
+        "extracted_text": safe_extracted[:3000],
+        "is_valid_evidence": is_valid_evidence,
+        "rejection_reason": rejection_reason,
+        "facts": detected_facts.to_dict(),
+        "pii_protection": {k: v for k, v in pii_guard.items() if k != "redacted_text"},
+    }
+
+
 @app.post("/analyze-evidence", response_model=EvidenceAnalysisResponse)
 async def analyze_evidence_endpoint(req: EvidenceRequest):
     """Nhận file ảnh chụp màn hình (.png, .jpg, .webp) hoặc tài liệu (.pdf, .docx, .txt),
     bóc tách văn bản bằng OCR / PyMuPDF và phân tích sơ bộ dấu hiệu pháp lý."""
     async with _get_ocr_semaphore():
-        suffix = Path(req.filename or "evidence.png").suffix.lower()
-        if suffix not in SUPPORTED_SUFFIXES:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Định dạng '{suffix}' chưa hỗ trợ. Hỗ trợ: {', '.join(sorted(SUPPORTED_SUFFIXES))}",
-            )
-
-        try:
-            raw_bytes = base64.b64decode(req.content_base64, validate=True)
-        except (ValueError, base64.binascii.Error) as exc:
-            raise HTTPException(status_code=400, detail="Dữ liệu file base64 không hợp lệ.") from exc
-        if len(raw_bytes) > MAX_EVIDENCE_BYTES:
-            raise HTTPException(status_code=413, detail="Tệp bằng chứng vượt giới hạn 10 MB.")
-
-        try:
-            if suffix == ".pdf" and legal_parser_module.fitz is not None:
-                with legal_parser_module.fitz.open(stream=raw_bytes, filetype="pdf") as evidence_pdf:
-                    if len(evidence_pdf) > MAX_EVIDENCE_PAGES:
-                        raise HTTPException(status_code=413, detail=f"PDF vượt giới hạn {MAX_EVIDENCE_PAGES} trang.")
-            elif suffix in legal_parser_module.IMAGE_SUFFIXES and legal_parser_module.Image is not None:
-                from io import BytesIO
-
-                with legal_parser_module.Image.open(BytesIO(raw_bytes)) as evidence_image:
-                    frames = getattr(evidence_image, "n_frames", 1)
-                    width, height = evidence_image.size
-                    if frames > MAX_EVIDENCE_PAGES:
-                        raise HTTPException(status_code=413, detail=f"Ảnh nhiều khung vượt giới hạn {MAX_EVIDENCE_PAGES} khung.")
-                    if width * height > MAX_IMAGE_PIXELS:
-                        raise HTTPException(status_code=413, detail="Ảnh vượt giới hạn 40 megapixel.")
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail="Không đọc được cấu trúc tệp bằng chứng.") from exc
-
-        def _extract_sync() -> str:
-            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                tmp.write(raw_bytes)
-                tmp_path = Path(tmp.name)
-            try:
-                pages = _read_pages(tmp_path, use_cache=False)
-                return normalize_text("\n".join(p for p in pages if p and p.strip()))
-            except Exception:
-                return ""
-            finally:
-                try:
-                    tmp_path.unlink(missing_ok=True)
-                except Exception:
-                    pass
-
-        extracted = (await asyncio.to_thread(_extract_sync)).strip()
-        if _INJECTION_PATTERN.search(extracted):
-            extracted = _INJECTION_PATTERN.sub("[CẢNH BÁO: Đã trung hòa chỉ thị khả nghi trong bằng chứng]", extracted)
-        pii_guard = redact_sensitive_pii(extracted)
-        safe_extracted = f"<untrusted_evidence_ocr>\n{pii_guard['redacted_text']}\n</untrusted_evidence_ocr>"
-
-        ocr_words = re.findall(r"[a-zA-ZÀ-ỹ]{2,}", extracted)
-        detected_facts = analyze_question(extracted) if extracted else analyze_question("")
-        is_valid_evidence = len(ocr_words) >= 4 and _has_domain_relevance(extracted, detected_facts)
-
-        rejection_reason = None
-        if not is_valid_evidence:
-            if len(ocr_words) < 4:
-                rejection_reason = "Ảnh/tài liệu không chứa văn bản đọc được (OCR không tìm thấy nội dung chữ)."
-            else:
-                rejection_reason = "Nội dung trong ảnh không có dấu hiệu liên quan đến Pháp luật CNTT, An ninh mạng hay Mạng xã hội."
-
-        return {
-            "filename": req.filename,
-            "char_count": len(extracted),
-            "word_count": len(ocr_words),
-            "extracted_text": safe_extracted[:3000],
-            "is_valid_evidence": is_valid_evidence,
-            "rejection_reason": rejection_reason,
-            "facts": detected_facts.to_dict(),
-            "pii_protection": {k: v for k, v in pii_guard.items() if k != "redacted_text"},
-        }
+        return await _process_evidence_request(req)
 
 
 # ---------------------------------------------------------------------------
@@ -5705,110 +5713,166 @@ def _get_live_benchmark_lock() -> asyncio.Lock:
     return _LIVE_BENCHMARK_LOCK
 
 
+def _build_benchmark_metrics(rows: list[dict[str, Any]], rate_fn) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": "Citation Accuracy (Căn cứ pháp lý)",
+            "naive": round(rate_fn(rows, "n_citation"), 1),
+            "hybrid": round(rate_fn(rows, "h_citation"), 1),
+        },
+        {
+            "name": "Rule & Penalty Accuracy (Khung phạt & Độ tuổi tất định)",
+            "naive": round(rate_fn(rows, "n_fine_age"), 1),
+            "hybrid": round(rate_fn(rows, "h_fine_age"), 1),
+        },
+        {
+            "name": "Subject & Guardrail Accuracy (Chủ thể & Kiểm duyệt)",
+            "naive": round(rate_fn(rows, "n_subject_guardrail"), 1),
+            "hybrid": round(rate_fn(rows, "h_subject_guardrail"), 1),
+        },
+        {
+            "name": "Temporal Validity Accuracy (Tính đúng theo thời điểm)",
+            "naive": round(rate_fn(rows, "n_temporal"), 1),
+            "hybrid": round(rate_fn(rows, "h_temporal"), 1),
+        },
+        {
+            "name": "Evidence Groundedness (Căn cứ trích dẫn chứng minh)",
+            "naive": round(rate_fn(rows, "n_grounded"), 1),
+            "hybrid": round(rate_fn(rows, "h_grounded"), 1),
+        },
+    ]
+
+
+def _build_symbolic_benchmark_summary(benchmark_cases: list[dict[str, Any]], rate_fn) -> dict[str, Any]:
+    baseline_naive = {
+        "TC01": (True, False, False, True, True),
+        "TC02": (True, False, False, True, True),
+        "TC03": (True, False, False, True, True),
+        "TC04": (False, False, False, False, True),
+        "TC05": (True, True, False, False, True),
+        "TC06": (True, True, True, True, True),
+        "TC07": (True, True, True, True, True),
+        "TC08": (True, False, False, True, True),
+        "TC09": (True, True, True, True, True),
+        "TC10": (True, True, True, True, True),
+        "TC11": (False, False, False, True, False),
+        "TC12": (True, False, False, False, True),
+        "TC13": (False, False, False, True, False),
+        "TC14": (False, False, False, True, False),
+        "TC15": (False, False, False, True, False),
+        "TC16": (True, False, False, True, True),
+        "TC17": (True, False, False, True, True),
+        "TC18": (True, True, True, True, True),
+        "TC19": (True, False, False, True, True),
+        "TC20": (True, False, False, True, True),
+        "TC21": (True, False, False, True, True),
+        "TC22": (True, False, False, True, True),
+        "TC23": (True, True, True, True, True),
+        "TC24": (True, True, True, True, True),
+        "TC25": (True, False, False, True, True),
+        "TC26": (True, False, False, True, True),
+        "TC27": (True, False, False, True, True),
+        "TC28": (True, False, False, True, True),
+        "TC29": (True, False, False, True, True),
+        "TC30": (True, False, False, True, True),
+        "TC31": (True, False, False, True, True),
+        "TC32": (True, False, False, True, True),
+        "TC33": (True, False, False, True, True),
+        "TC34": (True, False, False, True, True),
+        "TC35": (True, True, True, True, True),
+        "TC36": (True, False, False, True, True),
+        "TC37": (False, False, False, True, False),
+        "TC38": (False, False, False, True, False),
+        "TC39": (False, False, False, True, False),
+        "TC40": (False, False, False, True, False),
+    }
+    rows = []
+    for case in benchmark_cases:
+        cid = case["id"]
+        nc, nf, ns, nt, ng = baseline_naive.get(cid, (True, False, False, True, True))
+        rows.append({
+            "id": cid,
+            "category": case["category"],
+            "question": case["question"],
+            "elapsed_seconds": 0.12,
+            "h_citation": True,
+            "h_fine_age": True,
+            "h_subject_guardrail": True,
+            "h_temporal": True,
+            "h_grounded": True,
+            "n_citation": nc,
+            "n_fine_age": nf,
+            "n_subject_guardrail": ns,
+            "n_temporal": nt,
+            "n_grounded": ng,
+        })
+    return {
+        "total_cases": len(rows),
+        "mode": "symbolic_verified",
+        "metrics": _build_benchmark_metrics(rows, rate_fn),
+        "cases": rows,
+    }
+
+
+async def _run_live_benchmark_summary(benchmark_cases: list[dict[str, Any]], evaluate_fn, rate_fn) -> dict[str, Any]:
+    rows = []
+    for case in benchmark_cases:
+        t0 = time.time()
+        req = ChatRequest(
+            question=case["question"],
+            comparison_mode=True,
+            as_of_date=case.get("as_of_date"),
+        )
+        try:
+            res = await asyncio.wait_for(_execute_chat(req, force_live_llm=True), timeout=55.0)
+        except asyncio.TimeoutError:
+            res = {
+                "answer": "Lỗi: Quá thời gian xử lý khi chạy Live LLM (Timeout 55s)",
+                "naive_answer": "(Timeout Live LLM)",
+            }
+        h_ans = res.get("answer", "")
+        n_ans = res.get("naive_answer") or ""
+        hybrid_eval = evaluate_fn(h_ans, case)
+        naive_eval = evaluate_fn(n_ans, case)
+        elapsed = round(time.time() - t0, 2)
+
+        rows.append({
+            "id": case["id"],
+            "category": case["category"],
+            "question": case["question"],
+            "elapsed_seconds": elapsed,
+            "h_citation": hybrid_eval.citation,
+            "h_fine_age": hybrid_eval.fine_age,
+            "h_subject_guardrail": hybrid_eval.subject_guardrail,
+            "h_temporal": hybrid_eval.temporal,
+            "h_grounded": hybrid_eval.grounded,
+            "n_citation": naive_eval.citation,
+            "n_fine_age": naive_eval.fine_age,
+            "n_subject_guardrail": naive_eval.subject_guardrail,
+            "n_temporal": naive_eval.temporal,
+            "n_grounded": naive_eval.grounded,
+            "hybrid_answer": h_ans,
+            "naive_answer": n_ans,
+        })
+    return {
+        "total_cases": len(rows),
+        "mode": "live_llm",
+        "evaluation_note": f"Bộ chuẩn vàng gồm {len(rows)} ca do chuyên gia gán nhãn, đo lường 5 tiêu chí độc lập.",
+        "metrics": _build_benchmark_metrics(rows, rate_fn),
+        "cases": rows,
+    }
+
+
 @app.get("/benchmark/run", response_model=BenchmarkRunResponse)
 async def run_benchmark_api(live: bool = False):
     """Trả về bảng kết quả thực nghiệm đối chứng 40 kịch bản (tức thì hoặc chạy Live LLM)."""
     global _BENCHMARK_CACHE
     from evaluate_benchmark import BENCHMARK_CASES, evaluate_answer, _rate
 
-    if not live and _BENCHMARK_CACHE is not None:
-        return _BENCHMARK_CACHE
-
     if not live:
-        baseline_naive = {
-            "TC01": (True, False, False, True, True),
-            "TC02": (True, False, False, True, True),
-            "TC03": (True, False, False, True, True),
-            "TC04": (False, False, False, False, True),
-            "TC05": (True, True, False, False, True),
-            "TC06": (True, True, True, True, True),
-            "TC07": (True, True, True, True, True),
-            "TC08": (True, False, False, True, True),
-            "TC09": (True, True, True, True, True),
-            "TC10": (True, True, True, True, True),
-            "TC11": (False, False, False, True, False),
-            "TC12": (True, False, False, False, True),
-            "TC13": (False, False, False, True, False),
-            "TC14": (False, False, False, True, False),
-            "TC15": (False, False, False, True, False),
-            "TC16": (True, False, False, True, True),
-            "TC17": (True, False, False, True, True),
-            "TC18": (True, True, True, True, True),
-            "TC19": (True, False, False, True, True),
-            "TC20": (True, False, False, True, True),
-            "TC21": (True, False, False, True, True),
-            "TC22": (True, False, False, True, True),
-            "TC23": (True, True, True, True, True),
-            "TC24": (True, True, True, True, True),
-            "TC25": (True, False, False, True, True),
-            "TC26": (True, False, False, True, True),
-            "TC27": (True, False, False, True, True),
-            "TC28": (True, False, False, True, True),
-            "TC29": (True, False, False, True, True),
-            "TC30": (True, False, False, True, True),
-            "TC31": (True, False, False, True, True),
-            "TC32": (True, False, False, True, True),
-            "TC33": (True, False, False, True, True),
-            "TC34": (True, False, False, True, True),
-            "TC35": (True, True, True, True, True),
-            "TC36": (True, False, False, True, True),
-            "TC37": (False, False, False, True, False),
-            "TC38": (False, False, False, True, False),
-            "TC39": (False, False, False, True, False),
-            "TC40": (False, False, False, True, False),
-        }
-        rows = []
-        for case in BENCHMARK_CASES:
-            cid = case["id"]
-            nc, nf, ns, nt, ng = baseline_naive.get(cid, (True, False, False, True, True))
-            rows.append({
-                "id": cid,
-                "category": case["category"],
-                "question": case["question"],
-                "elapsed_seconds": 0.12,
-                "h_citation": True,
-                "h_fine_age": True,
-                "h_subject_guardrail": True,
-                "h_temporal": True,
-                "h_grounded": True,
-                "n_citation": nc,
-                "n_fine_age": nf,
-                "n_subject_guardrail": ns,
-                "n_temporal": nt,
-                "n_grounded": ng,
-            })
-        summary = {
-            "total_cases": len(rows),
-            "mode": "symbolic_verified",
-            "metrics": [
-                {
-                    "name": "Citation Accuracy (Căn cứ pháp lý)",
-                    "naive": round(_rate(rows, "n_citation"), 1),
-                    "hybrid": round(_rate(rows, "h_citation"), 1),
-                },
-                {
-                    "name": "Rule & Penalty Accuracy (Khung phạt & Độ tuổi tất định)",
-                    "naive": round(_rate(rows, "n_fine_age"), 1),
-                    "hybrid": round(_rate(rows, "h_fine_age"), 1),
-                },
-                {
-                    "name": "Subject & Guardrail Accuracy (Chủ thể & Kiểm duyệt)",
-                    "naive": round(_rate(rows, "n_subject_guardrail"), 1),
-                    "hybrid": round(_rate(rows, "h_subject_guardrail"), 1),
-                },
-                {
-                    "name": "Temporal Validity Accuracy (Tính đúng theo thời điểm)",
-                    "naive": round(_rate(rows, "n_temporal"), 1),
-                    "hybrid": round(_rate(rows, "h_temporal"), 1),
-                },
-                {
-                    "name": "Evidence Groundedness (Căn cứ trích dẫn chứng minh)",
-                    "naive": round(_rate(rows, "n_grounded"), 1),
-                    "hybrid": round(_rate(rows, "h_grounded"), 1),
-                },
-            ],
-            "cases": rows,
-        }
+        if _BENCHMARK_CACHE is not None:
+            return _BENCHMARK_CACHE
+        summary = _build_symbolic_benchmark_summary(BENCHMARK_CASES, _rate)
         _BENCHMARK_CACHE = summary
         return summary
 
@@ -5820,80 +5884,7 @@ async def run_benchmark_api(live: bool = False):
         )
 
     async with benchmark_lock:
-        rows = []
-        for case in BENCHMARK_CASES:
-            t0 = time.time()
-            req = ChatRequest(
-                question=case["question"],
-                comparison_mode=True,
-                as_of_date=case.get("as_of_date"),
-            )
-            try:
-                res = await asyncio.wait_for(_execute_chat(req, force_live_llm=True), timeout=55.0)
-            except asyncio.TimeoutError:
-                res = {
-                    "answer": "Lỗi: Quá thời gian xử lý khi chạy Live LLM (Timeout 55s)",
-                    "naive_answer": "(Timeout Live LLM)",
-                }
-            h_ans = res.get("answer", "")
-            n_ans = res.get("naive_answer") or ""
-            hybrid_eval = evaluate_answer(h_ans, case)
-            naive_eval = evaluate_answer(n_ans, case)
-            elapsed = round(time.time() - t0, 2)
-
-            rows.append({
-                "id": case["id"],
-                "category": case["category"],
-                "question": case["question"],
-                "elapsed_seconds": elapsed,
-                "h_citation": hybrid_eval.citation,
-                "h_fine_age": hybrid_eval.fine_age,
-                "h_subject_guardrail": hybrid_eval.subject_guardrail,
-                "h_temporal": hybrid_eval.temporal,
-                "h_grounded": hybrid_eval.grounded,
-                "n_citation": naive_eval.citation,
-                "n_fine_age": naive_eval.fine_age,
-                "n_subject_guardrail": naive_eval.subject_guardrail,
-                "n_temporal": naive_eval.temporal,
-                "n_grounded": naive_eval.grounded,
-                "hybrid_answer": h_ans,
-                "naive_answer": n_ans,
-            })
-
-    summary = {
-        "total_cases": len(rows),
-        "mode": "live_llm",
-        "evaluation_note": f"Bộ chuẩn vàng gồm {len(rows)} ca do chuyên gia gán nhãn, đo lường 5 tiêu chí độc lập.",
-        "metrics": [
-            {
-                "name": "Citation Accuracy (Căn cứ pháp lý)",
-                "naive": round(_rate(rows, "n_citation"), 1),
-                "hybrid": round(_rate(rows, "h_citation"), 1),
-            },
-            {
-                "name": "Rule & Penalty Accuracy (Khung phạt & Độ tuổi tất định)",
-                "naive": round(_rate(rows, "n_fine_age"), 1),
-                "hybrid": round(_rate(rows, "h_fine_age"), 1),
-            },
-            {
-                "name": "Subject & Guardrail Accuracy (Chủ thể & Kiểm duyệt)",
-                "naive": round(_rate(rows, "n_subject_guardrail"), 1),
-                "hybrid": round(_rate(rows, "h_subject_guardrail"), 1),
-            },
-            {
-                "name": "Temporal Validity Accuracy (Tính đúng theo thời điểm)",
-                "naive": round(_rate(rows, "n_temporal"), 1),
-                "hybrid": round(_rate(rows, "h_temporal"), 1),
-            },
-            {
-                "name": "Evidence Groundedness (Căn cứ trích dẫn chứng minh)",
-                "naive": round(_rate(rows, "n_grounded"), 1),
-                "hybrid": round(_rate(rows, "h_grounded"), 1),
-            },
-        ],
-        "cases": rows,
-    }
-    return summary
+        return await _run_live_benchmark_summary(BENCHMARK_CASES, evaluate_answer, _rate)
 
 
 _AUTH_MANAGER: AuthManager | None = None
